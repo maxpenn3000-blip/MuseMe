@@ -34,6 +34,9 @@ scripts/e2e.mjs   Playwright end-to-end checks + screenshots
 | Recommendations | `engine/recommend.ts` | Computed, never auto-added |
 | Spatial coordinates | `SpatialIndex` | Stable; see below |
 | Mood & context | `engine/moods.ts`, `services/context.ts` | Lenses only — never move tracks |
+| Playlists | `Playlist` (`engine/playlists.ts`), key `sonic-landscape:playlists:v1` | Ordered track-id references; duplicates only when explicitly allowed |
+| Likes | `Set<TrackId>`, key `sonic-landscape:likes:v1` | Surfaced as the virtual “Liked songs” playlist |
+| Play queue | `QueueState` (`engine/queue.ts`) | Chosen order, play order (shuffled or not), position, repeat mode |
 
 Provider integrations implement `CatalogProvider` (`services/catalogProvider.ts`)
 and declare their capabilities (search / playback level / analysis).
@@ -85,6 +88,31 @@ reveals smaller colour regions — while labels and artwork float on top
 Fallback: `Canvas2DRenderer` when WebGL2 float targets are unavailable.
 Reduced motion (system setting or in-app): no flow, no inertia, instant camera.
 
+## Phase 1.5 — playlists & Now Playing
+
+- **Playlists are references.** `engine/playlists.ts` holds pure functions
+  (create, add with duplicate detection, remove by position, move, rename,
+  sanitise persisted data). The store wraps them and persists through
+  `services/libraryRepo.ts`, which now accepts an injectable key-value store so
+  persistence is unit-tested without a browser. Unknown track ids and malformed
+  records are dropped on load.
+- **Playlists organise the library.** Adding a Discover track to a playlist also
+  files it in My Library. Removing a song from the library keeps it in its
+  playlists (marked “not in library”). An open playlist draws its numbered path
+  over the landscape; coordinates never change.
+- **Queue.** `engine/queue.ts` is position-based (a playlist may repeat a track).
+  Shuffle keeps the current track and shuffles the rest; turning it off returns to
+  the chosen order at the current track. Repeat one replays when a track ends but
+  manual *Next* still skips; repeat all wraps both ways; repeat off stops at the
+  end. Editing the playing playlist updates the queue in place.
+- **One player state.** Mini-player and Now Playing render the same
+  `state.player`, so play state, position, shuffle and repeat always agree.
+- **Now Playing** (`ui/NowPlaying.tsx`) is a full-screen layer over the live
+  landscape: a translucent blur plus gradients from the track’s fingerprint colour
+  and its two nearest sonic neighbours. On open, `App` snapshots the landscape
+  camera; on close it restores it exactly (`Landscape.snapshotCamera/restoreCamera`).
+  The landscape is `inert` while Now Playing is open.
+
 ## Milestone report
 
 | Milestone | Status | Evidence |
@@ -96,8 +124,11 @@ Reduced motion (system setting or in-app): no flow, no inertia, instant camera.
 | 5 My Mood & discovery | Done | `07` (mood lens + path), `08` (overlay), `09` (Discover) |
 | 6 Mini-player & polish | Done | Player in all screenshots; mobile `20–22`; stress `30` |
 
-`npm run e2e` runs 38 checks covering the Phase 1 definition of done
-(screenshots in `docs/screenshots/`). `npm test` runs 18 engine unit tests.
+| 1.5 Playlists & Now Playing | Done | `13`–`16`, `23`, `24`; playlist/queue unit tests |
+
+`npm run e2e` runs 72 checks covering the Phase 1 and 1.5 definitions of done
+(screenshots in `docs/screenshots/`). `npm test` runs 32 unit tests (engine,
+playlists, persistence, queue navigation).
 
 ## Known limitations (honest list)
 
@@ -115,6 +146,8 @@ Reduced motion (system setting or in-app): no flow, no inertia, instant camera.
   to keep coordinates stable.
 - Weather, temperature and screen-time signals are declared but not connected,
   by design (no permissions requested).
-- Library lives in `localStorage` on one device; no accounts or sync.
+- Library, playlists and likes live in `localStorage` on one device; no accounts or sync.
+- Drag-and-drop reordering is desktop only (HTML5 drag events); touch uses the ↑/↓ buttons.
+- Share sends text only: simulated tracks have no real link to share.
 - Canvas text labels on the overlay (lineage tags) aren't screen-reader
   accessible; the search list and inspector provide an accessible equivalent.

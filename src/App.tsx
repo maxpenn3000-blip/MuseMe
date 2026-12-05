@@ -1,6 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
 import { Landscape } from './render/Landscape';
-import { boot, openSearch, setPanel, startClock, inspect, useStore, getState } from './state/store';
+import { boot, openSearch, setPanel, startClock, inspect, useStore, getState, subscribe, setPlaylistsOpen, closeAddToPlaylist, setNowPlaying } from './state/store';
+import { NowPlaying } from './ui/NowPlaying';
+import { AddToPlaylistDialog, PlaylistsSheet } from './ui/Playlists';
+import type { CameraState } from './render/types';
 import { InspectSheet } from './ui/InspectSheet';
 import { EmptyLibrary, Hint, LensChips, MiniPlayer, MoodPanel, SettingsPanel, Toast, TopBar, ZoomControls } from './ui/Panels';
 import { SearchSheet } from './ui/SearchSheet';
@@ -12,7 +15,8 @@ export function App() {
   const status = useStore((s) => s.status);
   const error = useStore((s) => s.error);
   const world = useStore((s) => s.world);
-  const sheetOpen = useStore((s) => s.search.open || s.settingsOpen || !!s.inspectId);
+  const sheetOpen = useStore((s) => s.search.open || s.settingsOpen || !!s.inspectId || s.playlistsOpen);
+  const npOpen = useStore((s) => s.nowPlayingOpen);
 
   useEffect(() => {
     const ls = new Landscape(hostRef.current!);
@@ -20,6 +24,20 @@ export function App() {
     setRendererKind(ls.rendererKind);
     boot();
     startClock();
+    // Now Playing: remember the exact landscape view and restore it on return.
+    let saved: CameraState | null = null;
+    let wasOpen = false;
+    const unsub = subscribe(() => {
+      const open = getState().nowPlayingOpen;
+      if (open === wasOpen) return;
+      wasOpen = open;
+      if (open) saved = ls.snapshotCamera();
+      else if (saved) {
+        ls.restoreCamera(saved);
+        saved = null;
+        window.setTimeout(() => document.querySelector<HTMLElement>('.mp-track')?.focus(), 30);
+      }
+    });
     const onKey = (e: KeyboardEvent) => {
       const typing = (e.target as HTMLElement).closest('input, textarea');
       if (e.key === '/' && !typing) {
@@ -27,22 +45,27 @@ export function App() {
         openSearch(true);
       } else if (e.key === 'Escape') {
         const s = getState();
-        if (s.inspectId) inspect(null);
+        if (s.addToPlaylistIds) closeAddToPlaylist();
+        else if (s.inspectId) inspect(null);
+        else if (s.nowPlayingOpen) setNowPlaying(false);
         else if (s.search.open) openSearch(false);
+        else if (s.playlistsOpen) setPlaylistsOpen(false);
         else if (s.moodOpen || s.settingsOpen) setPanel(null);
       }
     };
     window.addEventListener('keydown', onKey);
     return () => {
       window.removeEventListener('keydown', onKey);
+      unsub();
       ls.dispose();
     };
   }, []);
 
   return (
-    <div className={`app world-${world}` + (sheetOpen ? ' sheet-open' : '')}>
+    <div className={`app world-${world}` + (sheetOpen ? ' sheet-open' : '') + (npOpen ? ' np-open' : '')}>
       <div
         ref={hostRef}
+        {...(npOpen ? { inert: '' } : {})}
         className="landscape"
         tabIndex={0}
         role="application"
@@ -57,7 +80,10 @@ export function App() {
       <SearchSheet />
       <InspectSheet />
       <SettingsPanel rendererKind={rendererKind} />
+      <PlaylistsSheet />
       <MiniPlayer />
+      <NowPlaying />
+      <AddToPlaylistDialog />
       <Toast />
       {status === 'loading' && (
         <div className="boot-screen" role="status">

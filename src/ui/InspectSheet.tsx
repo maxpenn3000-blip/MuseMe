@@ -8,10 +8,12 @@ import {
   inspect,
   loadTrack,
   removeFromLibrary,
+  requestAddToPlaylist,
+  toggleLike,
   useStore,
 } from '../state/store';
 import { artworkCss, formatDuration } from './artwork';
-import { CloseIcon, PlayIcon, TargetIcon } from './icons';
+import { CloseIcon, HeartIcon, PlayIcon, PlaylistAddIcon, TargetIcon } from './icons';
 import { linearToCss } from '../engine/color';
 import { MOODS, moodScore } from '../engine/moods';
 
@@ -32,6 +34,7 @@ export function InspectSheet() {
   const owned = useStore((s) => (id ? s.libraryIds.has(id) : false));
   const libraryIds = useStore((s) => s.libraryIds);
   const world = useStore((s) => s.world);
+  const liked = useStore((s) => (id ? s.likes.has(id) : false));
 
   const data = useMemo(() => {
     if (!id || !index) return null;
@@ -79,6 +82,12 @@ export function InspectSheet() {
         </button>
         <button className={'pill-btn' + (owned ? ' on' : '')} onClick={() => (owned ? removeFromLibrary(v.track.id) : addToLibrary(v.track.id))}>
           {owned ? '✓ In My Library' : '+ Add to My Library'}
+        </button>
+        <button className="pill-btn" onClick={() => requestAddToPlaylist([v.track.id])}>
+          <PlaylistAddIcon width={16} height={16} /> Add to playlist
+        </button>
+        <button className={'pill-btn' + (liked ? ' on' : '')} onClick={() => toggleLike(v.track.id)} aria-pressed={liked} aria-label={liked ? 'Remove from Liked songs' : 'Add to Liked songs'}>
+          <HeartIcon filled={liked} width={16} height={16} /> {liked ? 'Liked' : 'Like'}
         </button>
         <button className="pill-btn" onClick={() => { focusTrack(v.track.id); inspect(null); }}>
           <TargetIcon width={16} height={16} /> Show

@@ -8,6 +8,7 @@ continuous, zoomable landscape. You explore music by moving through it.
 - **My Library** — your personal universe; its gradient is generated only from what you add.
 - **My Mood** — a lens that highlights matching regions without moving anything.
 - **Search** connects the worlds.
+- **Playlists** organise your library (Phase 1.5), and **Now Playing** expands from the mini-player.
 
 ![Library, level 1](docs/screenshots/01-library-level1.png)
 
@@ -39,6 +40,23 @@ Zoom levels: **1** one continuous gradient → **2** neighbourhood names, a few
 floating titles, smaller colour regions → **3** individual songs with artwork,
 lineage lines (remix / cover / sample) and dotted links to similar-sounding tracks.
 
+### Playlists & Now Playing (Phase 1.5)
+
+- **Playlists** (list icon in the top bar, My Library): create, rename, delete (with undo),
+  open, Play or Shuffle. Reorder with ↑/↓ buttons, drag and drop (desktop), or
+  `Alt+↑/↓`. Remove with ×. An open playlist draws its numbered path across the
+  landscape — the landscape itself never changes.
+- **Add to playlist** from search results (playlist icon on each row, or *Select songs*
+  for several at once), song details, and Now Playing. Songs already in the playlist
+  are skipped unless you choose *Add anyway*. Adding a Discover song to a playlist
+  also files it in My Library.
+- **Liked songs**: the ♥ in Now Playing / details; shown as the first playlist.
+- **Now Playing**: tap or click anywhere on the mini-player (or focus it and press
+  `Enter`). Large artwork, seek slider, previous / play-pause / next, shuffle,
+  repeat (off → all → one), add to playlist, like, share, details, up next, musical
+  family and similar songs. `Space` plays/pauses, `Esc` or ⌄ returns to the
+  landscape at exactly the position and zoom you left.
+
 Search understands free text (typo tolerant), versions (`remix`, `cover`, `live`),
 moods (`late night`), characteristics (`dark`, `fast`, `instrumental`), tempo
 (`174 bpm`), keys (`a minor`), discovery (`trending`, `new`) and similarity
@@ -53,7 +71,9 @@ moods (`late night`), characteristics (`dark`, `fast`, `instrumental`), tempo
 | Playback | **Simulated** — a timer advances progress; **no audio plays**. Labelled in the player. Some tracks intentionally have “no preview”. |
 | Fingerprint → colour / texture / motion / position | Real (deterministic engine) |
 | Search, mood scoring, recommendations, lineage graph | Real, running on the simulated data |
-| Library persistence | Real — `localStorage` on this device, references only (no audio) |
+| Library, playlists, track order and likes | Real — `localStorage` on this device, references only (no audio) |
+| Shuffle, repeat, queue / playlist advance | Real behaviour, driving the simulated playback timer |
+| Share | Real system share sheet or clipboard where the browser allows; it shares song text only — there is no streaming link |
 | WebGL2 gradient renderer (+ Canvas2D fallback) | Real |
 | Time-of-day atmosphere | Real — local clock only, no permissions |
 | Apple Music / Spotify / YouTube, weather, screen time | **Not connected** (interfaces prepared; see architecture doc) |

@@ -11,7 +11,9 @@ import { recommend, type Recommendation } from '../engine/recommend';
 import { CatalogIndex } from '../engine/world';
 import { simulatedProvider } from '../services/catalogProvider';
 import { dayPhase, type DayPhase } from '../services/context';
-import { loadLibrary, loadSettings, saveLibrary, saveSettings } from '../services/libraryRepo';
+import { loadLibrary, loadLikes, loadPlaylistsRaw, loadSettings, saveLibrary, saveLikes, savePlaylists, saveSettings } from '../services/libraryRepo';
+import { addTracks, createPlaylist, moveTrack, removeAt, renamePlaylist, sanitizePlaylists, type AddResult, type Playlist } from '../engine/playlists';
+import { cycleRepeat, makeQueue, nextIndex, prevIndex, setShuffle, type QueueState, type RepeatMode } from '../engine/queue';
 
 export type SearchScope = 'discover' | 'library';
 export type DiscoveryDirection = 'balanced' | 'trending' | 'new';
@@ -27,8 +29,16 @@ export interface PlayerState {
   trackId: TrackId | null;
   playing: boolean;
   position: number; // seconds
+  /** Current play order (shuffled when shuffle is on). */
   queue: TrackId[];
+  /** Order the user chose (playlist order, sonic path…). */
+  base: TrackId[];
+  /** Position of the current track in `queue` (playlists may repeat a track). */
+  index: number;
+  shuffle: boolean;
+  repeat: RepeatMode;
   queueLabel: string;
+  source: { kind: 'playlist'; id: string } | null;
   /** Set when a track cannot be previewed. */
   notice: string | null;
 }
@@ -58,6 +68,13 @@ export interface AppState {
   /** Last track added — the landscape gives it an arrival glow. */
   lastAdded: { id: TrackId; at: number } | null;
   plays: number;
+  playlists: Playlist[];
+  likes: Set<TrackId>;
+  playlistsOpen: boolean;
+  openPlaylistId: string | null;
+  /** Non-null while the "Add to playlist" picker is open. */
+  addToPlaylistIds: TrackId[] | null;
+  nowPlayingOpen: boolean;
 }
 
 const DEFAULT_SETTINGS: Settings = {
@@ -86,7 +103,13 @@ let state: AppState = {
   search: { open: false, scope: 'discover', query: '' },
   moodOpen: false,
   settingsOpen: false,
-  player: { trackId: null, playing: false, position: 0, queue: [], queueLabel: '', notice: null },
+  player: { trackId: null, playing: false, position: 0, queue: [], base: [], index: 0, shuffle: false, repeat: 'off', queueLabel: '', source: null, notice: null },
+  playlists: [],
+  likes: new Set(loadLikes()),
+  playlistsOpen: false,
+  openPlaylistId: null,
+  addToPlaylistIds: null,
+  nowPlayingOpen: false,
   settings: loadSettings(DEFAULT_SETTINGS),
   phase: dayPhase(),
   toast: null,
@@ -150,7 +173,10 @@ export async function boot() {
       saveLibrary(library);
     }
     const libraryIds = new Set(library.map((e) => e.trackId));
-    set(recomputeDerived({ status: 'ready', index, library, libraryIds, cameraCommand: { kind: 'fit', nonce: ++nonce } }));
+    const known = (id: TrackId) => catalog.tracks.has(id);
+    const playlists = sanitizePlaylists(loadPlaylistsRaw(), known);
+    const likes = new Set([...state.likes].filter(known));
+    set(recomputeDerived({ status: 'ready', index, library, libraryIds, playlists, likes, cameraCommand: { kind: 'fit', nonce: ++nonce } }));
   } catch (e) {
     set({ status: 'error', error: e instanceof Error ? e.message : String(e) });
   }
@@ -293,9 +319,32 @@ function ensureTicker() {
     const v = p.trackId ? state.index?.get(p.trackId) : undefined;
     if (!v || !p.playing) return;
     const position = p.position + dt;
-    if (position >= v.track.durationSec) next();
+    if (position >= v.track.durationSec) advance(true);
     else set({ player: { ...p, position } });
   }, 250);
+}
+
+function sonicPath(start: TrackId, ids: TrackId[]): TrackId[] {
+  const index = state.index!;
+  const coords = index.spatial.all();
+  const path = [start];
+  const left = new Set(ids.filter((x) => x !== start));
+  while (left.size) {
+    const c = coords.get(path[path.length - 1])!;
+    let best: TrackId = start;
+    let bd = Infinity;
+    for (const x of left) {
+      const p = coords.get(x)!;
+      const d = Math.hypot(p.x - c.x, p.y - c.y);
+      if (d < bd) {
+        bd = d;
+        best = x;
+      }
+    }
+    path.push(best);
+    left.delete(best);
+  }
+  return path;
 }
 
 function defaultQueue(id: TrackId): { queue: TrackId[]; label: string } {
@@ -303,26 +352,7 @@ function defaultQueue(id: TrackId): { queue: TrackId[]; label: string } {
   if (!index) return { queue: [id], label: '' };
   if (state.libraryIds.has(id) && state.world === 'library') {
     // walk the library by sonic proximity, starting from the chosen track
-    const ids = [...state.libraryIds];
-    const coords = index.spatial.all();
-    const path = [id];
-    const left = new Set(ids.filter((x) => x !== id));
-    while (left.size) {
-      const c = coords.get(path[path.length - 1])!;
-      let best: TrackId = id;
-      let bd = Infinity;
-      for (const x of left) {
-        const p = coords.get(x)!;
-        const d = Math.hypot(p.x - c.x, p.y - c.y);
-        if (d < bd) {
-          bd = d;
-          best = x;
-        }
-      }
-      path.push(best);
-      left.delete(best);
-    }
-    return { queue: path, label: 'My Library · sonic path' };
+    return { queue: sonicPath(id, [...state.libraryIds]), label: 'My Library · sonic path' };
   }
   // Discover: nearest neighbours in the wider catalog
   const v = index.get(id)!;
@@ -341,37 +371,71 @@ function dist(index: CatalogIndex, a: TrackId, b: TrackId) {
   return Math.hypot(p.x - q.x, p.y - q.y);
 }
 
-export function loadTrack(id: TrackId, opts: { autoplay?: boolean; queue?: TrackId[]; queueLabel?: string } = {}) {
-  const v = state.index?.get(id);
-  if (!v) return;
-  const inQueue = state.player.queue.includes(id);
-  const q = opts.queue ? { queue: opts.queue, label: opts.queueLabel ?? '' } : inQueue ? { queue: state.player.queue, label: state.player.queueLabel } : defaultQueue(id);
-  const playable = v.track.providers.some((p) => p.playback !== 'none');
+function queueOf(p: PlayerState): QueueState {
+  return { base: p.base, order: p.queue, index: p.index, shuffle: p.shuffle, repeat: p.repeat };
+}
+
+const isPlayable = (id: TrackId) => !!state.index?.get(id)?.track.providers.some((p) => p.playback !== 'none');
+
+/** Load the entry at `index` of the current play order. */
+function loadAt(q: QueueState, index: number, autoplay: boolean, extra: Partial<PlayerState> = {}) {
+  const id = q.order[index];
+  const playable = isPlayable(id);
   set({
     player: {
+      ...state.player,
+      ...extra,
       trackId: id,
-      playing: !!opts.autoplay && playable,
+      base: q.base,
+      queue: q.order,
+      index,
+      shuffle: q.shuffle,
+      repeat: q.repeat,
+      playing: autoplay && playable,
       position: 0,
-      queue: q.queue,
-      queueLabel: q.label,
       notice: playable ? null : 'Preview unavailable from this provider',
     },
-    plays: state.plays + (opts.autoplay && playable ? 1 : 0),
+    plays: state.plays + (autoplay && playable ? 1 : 0),
   });
   ensureTicker();
 }
 
-export function playQueue(ids: TrackId[], label: string) {
+/**
+ * Play a track. Without an explicit queue, a track already in the current
+ * queue is played in place (so the queue/playlist keeps advancing);
+ * otherwise a contextual queue is built (library sonic path, or neighbours).
+ */
+export function loadTrack(id: TrackId, opts: { autoplay?: boolean; queue?: TrackId[]; queueLabel?: string; startIndex?: number; source?: PlayerState['source'] } = {}) {
+  const v = state.index?.get(id);
+  if (!v) return;
+  const p = state.player;
+  if (!opts.queue) {
+    const at = p.queue[p.index] === id ? p.index : p.queue.indexOf(id);
+    if (at >= 0) {
+      loadAt(queueOf(p), at, !!opts.autoplay);
+      return;
+    }
+  }
+  const q = opts.queue ? { queue: opts.queue, label: opts.queueLabel ?? '' } : defaultQueue(id);
+  const start = opts.startIndex ?? Math.max(0, q.queue.indexOf(id));
+  const queue = makeQueue(q.queue, start, p.shuffle, p.repeat);
+  loadAt(queue, queue.index, !!opts.autoplay, { queueLabel: q.label, source: opts.source ?? null });
+}
+
+export function playQueue(ids: TrackId[], label: string, opts: { shuffle?: boolean; source?: PlayerState['source'] } = {}) {
   if (!ids.length) return;
-  loadTrack(ids[0], { autoplay: true, queue: ids, queueLabel: label });
-  set({ selectedId: ids[0] });
+  const p = state.player;
+  const shuffle = opts.shuffle ?? p.shuffle;
+  // shuffling a whole collection should not always start on its first track
+  const start = shuffle ? Math.floor(Math.random() * ids.length) : 0;
+  const q = makeQueue(ids, start, shuffle, p.repeat);
+  loadAt(q, q.index, true, { queueLabel: label, source: opts.source ?? null });
+  set({ selectedId: q.order[q.index] });
 }
 
 export function togglePlay() {
   const p = state.player;
-  if (!p.trackId) return;
-  const v = state.index?.get(p.trackId);
-  if (!v || !v.track.providers.some((x) => x.playback !== 'none')) return;
+  if (!p.trackId || !isPlayable(p.trackId)) return;
   set({ player: { ...p, playing: !p.playing } });
   ensureTicker();
 }
@@ -383,18 +447,22 @@ export function seek(fraction: number) {
   set({ player: { ...p, position: Math.max(0, Math.min(1, fraction)) * v.track.durationSec } });
 }
 
-export function next() {
+function advance(auto: boolean) {
   const p = state.player;
   if (!p.trackId) return;
-  const i = p.queue.indexOf(p.trackId);
-  const nextId = p.queue[i + 1];
-  if (!nextId) {
+  const q = queueOf(p);
+  const i = nextIndex(q, auto);
+  if (i === null) {
     set({ player: { ...p, playing: false, position: 0 } });
     ensureTicker();
     return;
   }
-  loadTrack(nextId, { autoplay: true });
-  set({ selectedId: nextId });
+  loadAt(q, i, true);
+  set({ selectedId: q.order[i] });
+}
+
+export function next() {
+  advance(false);
 }
 
 export function prev() {
@@ -404,14 +472,196 @@ export function prev() {
     set({ player: { ...p, position: 0 } });
     return;
   }
-  const i = p.queue.indexOf(p.trackId);
-  const prevId = p.queue[i - 1];
-  if (!prevId) {
+  const q = queueOf(p);
+  const i = prevIndex(q);
+  if (i === null) {
     set({ player: { ...p, position: 0 } });
     return;
   }
-  loadTrack(prevId, { autoplay: p.playing });
-  set({ selectedId: prevId });
+  loadAt(q, i, p.playing);
+  set({ selectedId: q.order[i] });
+}
+
+/** Jump to a position in the current play order ("Up next"). */
+export function playQueueIndex(i: number) {
+  const q = queueOf(state.player);
+  if (i < 0 || i >= q.order.length) return;
+  loadAt(q, i, true);
+}
+
+export function toggleShuffle() {
+  const p = state.player;
+  const q = setShuffle(queueOf(p), !p.shuffle);
+  set({ player: { ...p, base: q.base, queue: q.order, index: q.index, shuffle: q.shuffle } });
+}
+
+export function cyclePlayerRepeat() {
+  const p = state.player;
+  set({ player: { ...p, repeat: cycleRepeat(p.repeat) } });
+}
+
+// ── Now Playing ───────────────────────────────────────────────────────────
+
+export function setNowPlaying(open: boolean) {
+  if (open === state.nowPlayingOpen) return;
+  if (open && !state.player.trackId) return;
+  set({ nowPlayingOpen: open, moodOpen: false, settingsOpen: false, search: { ...state.search, open: false } });
+}
+
+// ── Likes ─────────────────────────────────────────────────────────────────
+
+export function toggleLike(id: TrackId) {
+  const likes = new Set(state.likes);
+  const liked = !likes.has(id);
+  if (liked) likes.add(id);
+  else likes.delete(id);
+  saveLikes([...likes]);
+  set({ likes });
+  toast(liked ? 'Added to Liked songs' : 'Removed from Liked songs');
+}
+
+// ── Playlists ─────────────────────────────────────────────────────────────
+
+function commitPlaylists(playlists: Playlist[], patch: Partial<AppState> = {}) {
+  savePlaylists(playlists);
+  set({ playlists, ...patch });
+  syncPlayingPlaylist();
+}
+
+/** If the playing playlist was edited, the queue follows its new order (current track keeps playing). */
+function syncPlayingPlaylist() {
+  const p = state.player;
+  if (p.source?.kind !== 'playlist' || p.source.id === LIKED_ID || !p.trackId) return;
+  const pl = state.playlists.find((x) => x.id === p.source!.id);
+  if (!pl || pl.trackIds === p.base) return;
+  const base = pl.trackIds;
+  if (p.shuffle) {
+    // keep the shuffled order, minus removed tracks, plus new ones at the end
+    const order = p.queue.filter((id) => base.includes(id) || id === p.trackId);
+    for (const id of base) if (!order.includes(id)) order.push(id);
+    set({ player: { ...p, base, queue: order, index: Math.max(0, order.indexOf(p.trackId)) } });
+    return;
+  }
+  const at = base.indexOf(p.trackId);
+  if (at < 0) set({ player: { ...p, base, queue: [p.trackId, ...base], index: 0 } });
+  else set({ player: { ...p, base, queue: base, index: at } });
+}
+
+/** Adding to a playlist also files the track in My Library (playlists organise the library). */
+function ensureInLibrary(ids: TrackId[]): number {
+  const { index } = state;
+  if (!index) return 0;
+  const missing = [...new Set(ids)].filter((id) => !state.libraryIds.has(id) && index.get(id));
+  if (!missing.length) return 0;
+  const library = [...state.library, ...missing.map((id) => entryFor(index, id))];
+  saveLibrary(library);
+  set(recomputeDerived({ library, libraryIds: new Set(library.map((e) => e.trackId)), lastAdded: { id: missing[0], at: performance.now() } }));
+  return missing.length;
+}
+
+export function createPlaylistWith(name: string, ids: TrackId[] = []): Playlist {
+  const p = createPlaylist(name, ids);
+  const filed = ensureInLibrary(ids);
+  commitPlaylists([...state.playlists, p]);
+  toast(`Created “${p.name}”` + (ids.length ? ` with ${p.trackIds.length} song${p.trackIds.length === 1 ? '' : 's'}` : '') + (filed ? ` · ${filed} added to My Library` : ''));
+  return p;
+}
+
+/**
+ * Add tracks to a playlist. Duplicates are skipped and reported unless
+ * `allowDuplicates` is true; the caller decides whether to ask the user.
+ */
+export function addToPlaylist(playlistId: string, ids: TrackId[], opts: { allowDuplicates?: boolean; quiet?: boolean } = {}): AddResult | null {
+  const pl = state.playlists.find((p) => p.id === playlistId);
+  if (!pl) return null;
+  const res = addTracks(pl, ids, { allowDuplicates: opts.allowDuplicates });
+  if (res.added.length) {
+    const filed = ensureInLibrary(res.added);
+    commitPlaylists(state.playlists.map((p) => (p.id === playlistId ? res.playlist : p)));
+    if (!opts.quiet)
+      toast(`Added ${res.added.length === 1 ? 'song' : res.added.length + ' songs'} to “${pl.name}”` + (res.duplicates.length && !opts.allowDuplicates ? ` · ${res.duplicates.length} already there` : '') + (filed ? ` · also in My Library` : ''));
+  } else if (!opts.quiet) toast(`Already in “${pl.name}”`);
+  return res;
+}
+
+export function removeFromPlaylistAt(playlistId: string, index: number) {
+  const pl = state.playlists.find((p) => p.id === playlistId);
+  if (!pl) return;
+  const removedId = pl.trackIds[index];
+  commitPlaylists(state.playlists.map((p) => (p.id === playlistId ? removeAt(p, index) : p)));
+  const v = state.index?.get(removedId);
+  toast(`Removed “${v?.track.title ?? 'song'}” from “${pl.name}”`, {
+    label: 'Undo',
+    run: () => {
+      const cur = state.playlists.find((p) => p.id === playlistId);
+      if (!cur) return;
+      const trackIds = cur.trackIds.slice();
+      trackIds.splice(Math.min(index, trackIds.length), 0, removedId);
+      commitPlaylists(state.playlists.map((p) => (p.id === playlistId ? { ...cur, trackIds, updatedAt: Date.now() } : p)));
+    },
+  });
+}
+
+export function movePlaylistTrack(playlistId: string, from: number, to: number) {
+  commitPlaylists(state.playlists.map((p) => (p.id === playlistId ? moveTrack(p, from, to) : p)));
+}
+
+export function renamePlaylistById(playlistId: string, name: string) {
+  commitPlaylists(state.playlists.map((p) => (p.id === playlistId ? renamePlaylist(p, name) : p)));
+}
+
+export function deletePlaylist(playlistId: string) {
+  const at = state.playlists.findIndex((p) => p.id === playlistId);
+  if (at < 0) return;
+  const removed = state.playlists[at];
+  commitPlaylists(
+    state.playlists.filter((p) => p.id !== playlistId),
+    state.openPlaylistId === playlistId ? { openPlaylistId: null } : {},
+  );
+  toast(`Deleted “${removed.name}”`, {
+    label: 'Undo',
+    run: () => {
+      const list = state.playlists.slice();
+      list.splice(Math.min(at, list.length), 0, removed);
+      commitPlaylists(list);
+    },
+  });
+}
+
+/** Play a playlist (or Liked songs) in order or shuffled; playback advances through it. */
+export function playPlaylist(playlistId: string, opts: { shuffle?: boolean; startIndex?: number } = {}) {
+  const pl = playlistId === LIKED_ID ? likedPlaylist() : state.playlists.find((p) => p.id === playlistId);
+  if (!pl || !pl.trackIds.length) return;
+  const p = state.player;
+  const shuffle = opts.shuffle ?? p.shuffle;
+  const start = opts.startIndex ?? (shuffle ? Math.floor(Math.random() * pl.trackIds.length) : 0);
+  const q = makeQueue(pl.trackIds, start, shuffle, p.repeat);
+  loadAt(q, q.index, true, { queueLabel: `Playlist · ${pl.name}`, source: { kind: 'playlist', id: playlistId } });
+  set({ selectedId: q.order[q.index] });
+}
+
+export const LIKED_ID = 'liked';
+
+/** "Liked songs" is a virtual playlist derived from likes (newest last). */
+export function likedPlaylist(): Playlist {
+  return { id: LIKED_ID, name: 'Liked songs', trackIds: [...state.likes], createdAt: 0, updatedAt: 0 };
+}
+
+export function setPlaylistsOpen(open: boolean, playlistId: string | null = null) {
+  set({ playlistsOpen: open, openPlaylistId: open ? playlistId : null, moodOpen: false, settingsOpen: false, search: { ...state.search, open: false } });
+}
+
+export function openPlaylist(playlistId: string | null) {
+  set({ openPlaylistId: playlistId });
+}
+
+/** Tracks waiting for the "Add to playlist" picker (one or many). */
+export function requestAddToPlaylist(ids: TrackId[]) {
+  if (ids.length) set({ addToPlaylistIds: ids });
+}
+
+export function closeAddToPlaylist() {
+  set({ addToPlaylistIds: null });
 }
 
 /** Re-evaluate day phase periodically (cheap; no permissions). */

@@ -56,3 +56,42 @@ export function loadSettings<T extends object>(defaults: T): T {
 export function saveSettings(settings: object): void {
   storage()?.setItem(SETTINGS_KEY, JSON.stringify(settings));
 }
+
+// ── Playlists & likes (same storage, separate keys; references only) ─────
+
+const PLAYLISTS_KEY = 'sonic-landscape:playlists:v1';
+const LIKES_KEY = 'sonic-landscape:likes:v1';
+
+/** Minimal storage surface so persistence can be tested without a browser. */
+export type KV = Pick<Storage, 'getItem' | 'setItem'>;
+
+function kv(s?: KV | null): KV | null {
+  return s === undefined ? (typeof window === 'undefined' ? null : storage()) : s;
+}
+
+export function loadPlaylistsRaw(s?: KV | null): unknown {
+  try {
+    const raw = kv(s)?.getItem(PLAYLISTS_KEY);
+    return raw ? JSON.parse(raw).playlists : [];
+  } catch {
+    return [];
+  }
+}
+
+export function savePlaylists(playlists: unknown[], s?: KV | null): void {
+  kv(s)?.setItem(PLAYLISTS_KEY, JSON.stringify({ playlists, version: 1 }));
+}
+
+export function loadLikes(s?: KV | null): string[] {
+  try {
+    const raw = kv(s)?.getItem(LIKES_KEY);
+    const parsed = raw ? JSON.parse(raw) : [];
+    return Array.isArray(parsed) ? parsed.filter((x) => typeof x === 'string') : [];
+  } catch {
+    return [];
+  }
+}
+
+export function saveLikes(ids: string[], s?: KV | null): void {
+  kv(s)?.setItem(LIKES_KEY, JSON.stringify(ids));
+}

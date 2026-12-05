@@ -134,6 +134,18 @@ export class Landscape {
     (window as any).__sonic = this.debugApi();
   }
 
+  /** Exact camera, e.g. to restore the view after the Now Playing page. */
+  snapshotCamera(): CameraState {
+    return { ...(this.target ?? this.cam) };
+  }
+
+  restoreCamera(c: CameraState) {
+    this.cam = { ...c };
+    this.target = null;
+    this.velocity = { x: 0, y: 0 };
+    this.dirty = true;
+  }
+
   /** Zoom around the centre of the view (buttons, keyboard). */
   zoomBy(factor: number) {
     this.zoomAnimated(this.w / 2, this.h / 2, factor);
@@ -504,6 +516,43 @@ export class Landscape {
         ctx.lineTo(q.x, q.y);
         ctx.stroke();
       }
+      ctx.restore();
+    }
+
+    // the open playlist's path through the landscape (playlists organise, never relocate)
+    const plIds = s.playlistsOpen && s.openPlaylistId
+      ? s.openPlaylistId === 'liked'
+        ? [...s.likes]
+        : s.playlists.find((p) => p.id === s.openPlaylistId)?.trackIds ?? []
+      : [];
+    if (plIds.length > 0) {
+      ctx.save();
+      ctx.strokeStyle = 'rgba(255,255,255,0.75)';
+      ctx.lineWidth = 1.6;
+      ctx.lineJoin = 'round';
+      ctx.beginPath();
+      plIds.forEach((id, i) => {
+        const c = index.coords(id);
+        if (!c) return;
+        const p = this.toScreen(c.x, c.y);
+        if (i === 0) ctx.moveTo(p.x, p.y);
+        else ctx.lineTo(p.x, p.y);
+      });
+      ctx.stroke();
+      ctx.font = '600 10px Inter, system-ui, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      plIds.forEach((id, i) => {
+        const c = index.coords(id);
+        if (!c) return;
+        const p = this.toScreen(c.x, c.y);
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, 8, 0, Math.PI * 2);
+        ctx.fillStyle = 'rgba(255,255,255,0.92)';
+        ctx.fill();
+        ctx.fillStyle = '#111';
+        ctx.fillText(String(i + 1), p.x, p.y + 0.5);
+      });
       ctx.restore();
     }
 

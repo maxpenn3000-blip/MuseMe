@@ -4,7 +4,6 @@ import { contextSignals, contextSuggestion } from '../services/context';
 import {
   dismissToast,
   fitView,
-  getState,
   moodListeningPath,
   next,
   openSearch,
@@ -20,9 +19,11 @@ import {
   updateSettings,
   useStore,
   focusTrack,
+  setNowPlaying,
+  setPlaylistsOpen,
 } from '../state/store';
 import { artworkCss, formatDuration } from './artwork';
-import { CloseIcon, MoodIcon, MoreIcon, NextIcon, PauseIcon, PlayIcon, PrevIcon, SearchIcon, SparkIcon } from './icons';
+import { CloseIcon, ListIcon, MoodIcon, MoreIcon, NextIcon, PauseIcon, PlayIcon, PrevIcon, SearchIcon, SparkIcon } from './icons';
 
 // ── Top bar ───────────────────────────────────────────────────────────────
 
@@ -33,6 +34,7 @@ export function TopBar() {
   const moodOpen = useStore((s) => s.moodOpen);
   const libCount = useStore((s) => s.libraryIds.size);
   const catCount = useStore((s) => s.index?.allIds.length ?? 0);
+  const playlistsOpen = useStore((s) => s.playlistsOpen);
   return (
     <header className="topbar">
       <div className="brand" aria-hidden="true">
@@ -53,6 +55,17 @@ export function TopBar() {
         <button className={'icon-btn' + (mood || moodOpen ? ' on' : '')} onClick={() => setPanel(moodOpen ? null : 'mood')} aria-label="My Mood" aria-expanded={moodOpen}>
           <MoodIcon />
         </button>
+        {world === 'library' && (
+          <button
+            className={'icon-btn' + (playlistsOpen ? ' on' : '')}
+            onClick={() => setPlaylistsOpen(!playlistsOpen)}
+            aria-expanded={playlistsOpen}
+            aria-label="Playlists"
+            title="Playlists"
+          >
+            <ListIcon />
+          </button>
+        )}
         {world === 'library' && (
           <button
             className={'icon-btn' + (overlay ? ' on' : '')}
@@ -288,7 +301,7 @@ export function SettingsPanel({ rendererKind }: { rendererKind: string }) {
 export function MiniPlayer() {
   const p = useStore((s) => s.player);
   const v = useStore((s) => (s.player.trackId ? s.index?.get(s.player.trackId) : undefined));
-  const owned = useStore((s) => (s.player.trackId ? s.libraryIds.has(s.player.trackId) : false));
+  const npOpen = useStore((s) => s.nowPlayingOpen);
   if (!v) {
     return (
       <footer className="mini-player empty" aria-label="Player">
@@ -297,9 +310,13 @@ export function MiniPlayer() {
     );
   }
   const frac = p.position / v.track.durationSec;
-  const qi = p.queue.indexOf(v.track.id);
+  const stop = (e: { stopPropagation: () => void }) => e.stopPropagation();
   return (
-    <footer className="mini-player" aria-label="Player">
+    <footer
+      className={'mini-player' + (npOpen ? ' hidden-behind' : '')}
+      aria-label="Player"
+      onClick={() => setNowPlaying(true)}
+    >
       <div
         className="mp-progress"
         role="slider"
@@ -310,6 +327,7 @@ export function MiniPlayer() {
         aria-valuetext={`${formatDuration(p.position)} of ${formatDuration(v.track.durationSec)}`}
         tabIndex={0}
         onClick={(e) => {
+          e.stopPropagation();
           const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
           seek((e.clientX - r.left) / r.width);
         }}
@@ -320,7 +338,7 @@ export function MiniPlayer() {
       >
         <span style={{ width: `${frac * 100}%` }} />
       </div>
-      <button className="mp-track" onClick={() => focusTrack(v.track.id, getState().world === 'library' && !owned && !getState().overlay ? 'discover' : undefined)} aria-label={`Show ${v.track.title} in the landscape`}>
+      <button className="mp-track" onClick={(e) => { e.stopPropagation(); setNowPlaying(true); }} aria-label={`Open Now Playing: ${v.displayTitle} by ${v.artistName}`} aria-haspopup="dialog">
         <span className={'mp-art' + (p.playing ? ' playing' : '')} style={{ background: artworkCss(v) }} />
         <span className="mp-text">
           <span className="mp-title">{v.displayTitle}</span>
@@ -335,18 +353,24 @@ export function MiniPlayer() {
       <span className="mp-time" aria-hidden="true">
         {formatDuration(p.position)} / {formatDuration(v.track.durationSec)}
       </span>
-      <div className="mp-controls">
-        <button className="icon-btn" onClick={prev} aria-label="Previous" disabled={qi <= 0 && p.position < 3}>
+      <div className="mp-controls" onClick={stop}>
+        <button className="icon-btn" onClick={prev} aria-label="Previous">
           <PrevIcon />
         </button>
         <button className="icon-btn play" onClick={togglePlay} aria-label={p.playing ? 'Pause' : 'Play'} disabled={!!p.notice}>
           {p.playing ? <PauseIcon /> : <PlayIcon />}
         </button>
-        <button className="icon-btn" onClick={next} aria-label="Next" disabled={qi >= p.queue.length - 1}>
+        <button className="icon-btn" onClick={next} aria-label="Next">
           <NextIcon />
         </button>
       </div>
-      {p.queueLabel && <span className="mp-queue">{p.queueLabel} · {qi + 1}/{p.queue.length}</span>}
+      {p.queueLabel && (
+        <span className="mp-queue">
+          {p.queueLabel} · {p.index + 1}/{p.queue.length}
+          {p.shuffle ? ' · shuffle' : ''}
+          {p.repeat !== 'off' ? ` · repeat ${p.repeat}` : ''}
+        </span>
+      )}
     </footer>
   );
 }

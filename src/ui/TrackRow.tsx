@@ -1,7 +1,7 @@
 import type { TrackId } from '../data/types';
-import { addToLibrary, removeFromLibrary, useStore } from '../state/store';
+import { addToLibrary, removeFromLibrary, requestAddToPlaylist, useStore } from '../state/store';
 import { artworkCss, formatDuration } from './artwork';
-import { CheckIcon, PlusIcon } from './icons';
+import { CheckIcon, PlaylistAddIcon, PlusIcon } from './icons';
 
 const VERSION_NAMES: Record<string, string> = {
   remix: 'Remix',
@@ -13,15 +13,35 @@ const VERSION_NAMES: Record<string, string> = {
 };
 
 /** One search / list result. Clicking the body selects; the trailing button adds/removes. */
-export function TrackRow({ id, note, onOpen }: { id: TrackId; note?: string; onOpen: (id: TrackId) => void }) {
+export function TrackRow({
+  id,
+  note,
+  onOpen,
+  selecting,
+  selected,
+  onToggle,
+}: {
+  id: TrackId;
+  note?: string;
+  onOpen: (id: TrackId) => void;
+  selecting?: boolean;
+  selected?: boolean;
+  onToggle?: (id: TrackId) => void;
+}) {
   const v = useStore((s) => s.index?.get(id));
   const owned = useStore((s) => s.libraryIds.has(id));
   if (!v) return null;
   const preview = v.track.providers[0];
   const versionType = v.track.version.type;
   return (
-    <li className="track-row">
-      <button className="tr-main" onClick={() => onOpen(id)} aria-label={`${v.displayTitle} by ${v.artistName}. Show in landscape`}>
+    <li className={'track-row' + (selected ? ' selected' : '')}>
+      <button
+        className="tr-main"
+        onClick={() => (selecting ? onToggle?.(id) : onOpen(id))}
+        aria-label={selecting ? `Select ${v.displayTitle} by ${v.artistName}` : `${v.displayTitle} by ${v.artistName}. Show in landscape`}
+        aria-pressed={selecting ? !!selected : undefined}
+      >
+        {selecting && <span className={'tr-check' + (selected ? ' on' : '')} aria-hidden="true">{selected ? '✓' : ''}</span>}
         <span className="tr-art" style={{ background: artworkCss(v) }} />
         <span className="tr-text">
           <span className="tr-title">
@@ -48,6 +68,11 @@ export function TrackRow({ id, note, onOpen }: { id: TrackId; note?: string; onO
           </span>
         </span>
       </button>
+      {!selecting && (
+        <button className="tr-add ghost" onClick={() => requestAddToPlaylist([id])} aria-label={`Add ${v.track.title} to a playlist`} title="Add to playlist">
+          <PlaylistAddIcon width={18} height={18} />
+        </button>
+      )}
       <button
         className={'tr-add' + (owned ? ' on' : '')}
         onClick={() => (owned ? removeFromLibrary(id) : addToLibrary(id))}

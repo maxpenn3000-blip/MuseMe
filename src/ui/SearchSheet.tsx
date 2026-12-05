@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { TrackId } from '../data/types';
 import { isNewRelease, searchTracks, trendingScore } from '../engine/search';
-import { focusTrack, getState, openSearch, select, setSearch, useStore } from '../state/store';
+import { addToLibrary, focusTrack, getState, openSearch, requestAddToPlaylist, select, setSearch, useStore } from '../state/store';
 import { CloseIcon, SearchIcon } from './icons';
 import { TrackRow } from './TrackRow';
 
@@ -27,6 +27,10 @@ export function SearchSheet() {
   const library = useStore((s) => s.library);
   const inputRef = useRef<HTMLInputElement>(null);
   const debounced = useDebounced(query, 120);
+  const [selecting, setSelecting] = useState(false);
+  const [picked, setPicked] = useState<TrackId[]>([]);
+  const toggle = (id: TrackId) => setPicked((p) => (p.includes(id) ? p.filter((x) => x !== id) : [...p, id]));
+  const rowProps = { selecting, onToggle: toggle };
   const pending = debounced !== query;
 
   useEffect(() => {
@@ -109,6 +113,29 @@ export function SearchSheet() {
           My Library <span className="count">{libraryIds.size}</span>
         </button>
       </div>
+      <div className="select-bar">
+        <button
+          className={'text-btn' + (selecting ? ' on' : '')}
+          onClick={() => {
+            setSelecting(!selecting);
+            setPicked([]);
+          }}
+          aria-pressed={selecting}
+        >
+          {selecting ? 'Done selecting' : 'Select songs'}
+        </button>
+        {selecting && (
+          <span className="select-actions">
+            <span className="muted small">{picked.length} selected</span>
+            <button className="pill-btn" disabled={!picked.length} onClick={() => { picked.forEach((id) => getState().libraryIds.has(id) || addToLibrary(id)); setPicked([]); setSelecting(false); }}>
+              + Library
+            </button>
+            <button className="pill-btn primary" disabled={!picked.length} onClick={() => { requestAddToPlaylist(picked); setPicked([]); setSelecting(false); }}>
+              Add to playlist
+            </button>
+          </span>
+        )}
+      </div>
       <div className="chips" aria-label="Suggestions">
         {(scope === 'library' ? LIBRARY_CHIPS : DISCOVER_CHIPS).map((c) => (
           <button key={c} className="chip" onClick={() => setSearch({ query: c })}>
@@ -157,7 +184,7 @@ export function SearchSheet() {
             ) : (
               <ul className="track-list">
                 {result.hits.map((h) => (
-                  <TrackRow key={h.id} id={h.id} note={h.reasons[0]} onOpen={openTrack} />
+                  <TrackRow key={h.id} id={h.id} note={h.reasons[0]} onOpen={openTrack} {...rowProps} selected={picked.includes(h.id)} />
                 ))}
               </ul>
             )}
@@ -169,7 +196,7 @@ export function SearchSheet() {
                 <h3>{sec.title}</h3>
                 <ul className="track-list">
                   {sec.ids.map((id) => (
-                    <TrackRow key={id} id={id} note={sec.notes.get(id)} onOpen={openTrack} />
+                    <TrackRow key={id} id={id} note={sec.notes.get(id)} onOpen={openTrack} {...rowProps} selected={picked.includes(id)} />
                   ))}
                 </ul>
               </div>

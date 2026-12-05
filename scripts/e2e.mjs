@@ -99,7 +99,7 @@ const fieldHash = async (page) => createHash('md5').update(await page.locator('.
   const rows = await page.locator('.search-sheet .track-row').count();
   check('Discover search returns results', rows >= 2, `${rows} rows`);
   await shot(page, '05-search-discover');
-  const addBtn = page.locator('.search-sheet .track-row', { hasText: 'Hollow Lo-fi Rework' }).locator('.tr-add');
+  const addBtn = page.locator('.search-sheet .track-row', { hasText: 'Hollow Lo-fi Rework' }).locator('.tr-add:not(.ghost)');
   await addBtn.click();
   await settle(page, 300);
   const libCount = await page.locator('.world-switch button', { hasText: 'My Library' }).locator('.count').textContent();
@@ -232,6 +232,180 @@ for (const [name, device] of [
   check(`${name}: search sheet usable`, (await page.locator('.search-sheet .track-row').count()) > 0);
   await shot(page, `22-${name}-search`);
   check(`No runtime errors (${name})`, errors.length === 0, errors.slice(0, 3).join(' | '));
+  await ctx.close();
+}
+
+// ── Phase 1.5: playlists & Now Playing ───────────────────────────────────
+{
+  const { ctx, page, errors } = await newPage({ reducedMotion: 'reduce' });
+  await page.goto(BASE);
+  await ready(page);
+  await settle(page, 800);
+  const titles = () => page.locator('.pl-tracks .fam-title').allTextContents();
+  const libCount = () => page.locator('.world-switch button', { hasText: 'My Library' }).locator('.count').textContent();
+  const lib0 = Number(await libCount());
+
+  // multi-select from Discover search → new playlist
+  await page.keyboard.press('/');
+  await page.locator('.scope-toggle button', { hasText: 'Discover' }).click();
+  await page.locator('.search-field input').fill('dreamy');
+  await settle(page, 400);
+  await page.locator('.select-bar button', { hasText: 'Select songs' }).click();
+  const rows = page.locator('.search-sheet .track-row .tr-main');
+  for (const i of [0, 1, 2]) await rows.nth(i).click();
+  check('Multi-select shows the selection count', /3 selected/.test(await page.locator('.select-actions').textContent()));
+  await page.locator('.select-actions .pill-btn', { hasText: 'Add to playlist' }).click();
+  check('Add-to-playlist dialog opens for several songs', /Add 3 songs/.test(await page.locator('.modal h2').textContent()));
+  await page.locator('.modal input[aria-label="New playlist name"]').fill('Night Drive');
+  await shot(page, '15-add-to-playlist');
+  await page.locator('.modal button', { hasText: 'Create' }).click();
+  await settle(page, 300);
+  check('Creating a playlist with songs from Discover files them in My Library', Number(await libCount()) >= lib0, `${lib0} → ${await libCount()}`);
+
+  // open playlists
+  await page.keyboard.press('Escape');
+  await page.locator('button[aria-label="Playlists"]').click();
+  check('Playlists appear in My Library', await page.locator('.pl-list .fam-title', { hasText: 'Night Drive' }).isVisible());
+  await shot(page, '13-playlists');
+  await page.locator('.pl-list button', { hasText: 'Night Drive' }).click();
+  const order0 = await titles();
+  check('Playlist contains the 3 selected songs', order0.length === 3, order0.join(' / '));
+
+  // duplicate handling from the details sheet
+  const first = order0[0];
+  await page.locator('.pl-tracks li').first().locator('.pl-row-main').click(); // plays it → selected
+  await settle(page, 200);
+  await page.evaluate(() => document.querySelector('.mini-player .mp-track').click());
+  await page.locator('.np-action', { hasText: 'Details' }).click();
+  await page.locator('.inspect-sheet .pill-btn', { hasText: 'Add to playlist' }).click();
+  await page.locator('.modal .pl-pick button', { hasText: 'Night Drive' }).click();
+  check('Duplicate is detected and the user is asked', await page.locator('.dupe-confirm').isVisible());
+  await page.locator('.dupe-confirm button', { hasText: 'Don’t add' }).click();
+  await page.locator('.modal .pl-pick button', { hasText: 'Night Drive' }).click();
+  await page.locator('.dupe-confirm button', { hasText: 'Add anyway' }).click();
+  await page.keyboard.press('Escape'); // inspect
+  await page.locator('button[aria-label="Back to the landscape"]').click();
+  await settle(page, 200);
+  check('Explicit duplicate is added', (await titles()).length === 4);
+  await page.locator('.pl-tracks li').nth(3).locator('button[aria-label^="Remove"]').click();
+  check('Removing a song works', (await titles()).length === 3);
+
+  // reorder + rename
+  await page.locator('.pl-tracks li').first().locator('button[aria-label^="Move"][aria-label$="down"]').click();
+  const order1 = await titles();
+  check('Reordering moves a song down', order1[1] === first && order1[0] === order0[1], order1.join(' / '));
+  await page.locator('.pl-tracks li').nth(2).locator('.pl-row-main').focus();
+  await page.keyboard.press('Alt+ArrowUp');
+  const order2 = await titles();
+  check('Keyboard reordering (Alt+↑)', order2[1] === order1[2], order2.join(' / '));
+  await page.locator('.pl-hero .text-btn', { hasText: 'Rename' }).click();
+  await page.locator('.rename-form input').fill('Night Drive II');
+  await page.locator('.rename-form button').click();
+  check('Rename works', (await page.locator('.pl-title').textContent()) === 'Night Drive II');
+  await shot(page, '14-playlist-detail');
+
+  // persistence across reload
+  await page.reload();
+  await ready(page);
+  await page.locator('button[aria-label="Playlists"]').click();
+  await page.locator('.pl-list button', { hasText: 'Night Drive II' }).click();
+  const order3 = await titles();
+  check('Playlist name and order persist after reload', JSON.stringify(order3) === JSON.stringify(order2), order3.join(' / '));
+
+  // playlist playback advances through the playlist
+  await page.locator('.pl-hero .pill-btn', { hasText: 'Play' }).first().click();
+  await settle(page, 200);
+  const mpTitle = () => page.locator('.mp-title').textContent();
+  const q = await page.locator('.mp-queue').textContent();
+  check('Playlist playback starts at track 1', /Playlist · Night Drive II · 1\/3/.test(q) && (await mpTitle()).startsWith(order3[0]), q);
+  await page.locator('.mini-player button[aria-label="Next"]').click();
+  check('Next advances within the playlist', (await mpTitle()).startsWith(order3[1]));
+  await page.locator('.mini-player button[aria-label="Next"]').click();
+  await page.locator('.mini-player button[aria-label="Next"]').click();
+  check('Repeat off: playback stops after the last track', !(await page.locator('.mini-player button[aria-label="Pause"]').count()) && (await mpTitle()).startsWith(order3[2]));
+  await page.locator('button[aria-label="Close playlists"]').click();
+
+  // mini-player expansion + camera restore
+  await page.evaluate(() => window.__sonic.zoomTo(3.3, 'neon-tide'));
+  await settle(page, 300);
+  const camBefore = await page.evaluate(() => window.__sonic.camera());
+  await page.locator('.mini-player .mp-time').click(); // tapping anywhere on the mini-player
+  check('Tapping the mini-player opens Now Playing', await page.locator('.now-playing').isVisible());
+  check('Now Playing shows title, progress and controls', (await page.locator('.np-title-text h2').textContent()).length > 0 && (await page.locator('.np-progress input[type=range]').count()) === 1 && (await page.locator('.np-controls button').count()) === 5);
+  check('Now Playing says playback is simulated', /Simulated playback/.test(await page.locator('.np-sim').textContent()));
+  await page.locator('.np-controls button[aria-label="Repeat off"]').click();
+  check('Repeat cycles to "all"', await page.locator('.np-controls button[aria-label="Repeat all"]').isVisible());
+  await page.locator('.np-controls button[aria-label="Next"]').click();
+  check('Repeat all wraps to the first track', (await page.locator('.np-title-text h2').textContent()) === order3[0].replace(/ \(.+\)$/, '') || order3[0].startsWith(await page.locator('.np-title-text h2').textContent()));
+  await page.locator('.np-controls button[aria-label="Shuffle off"]').click();
+  check('Shuffle has real state', (await page.locator('.np-controls button[aria-label="Shuffle on"]').getAttribute('aria-pressed')) === 'true');
+  await page.locator('.np-controls button[aria-label="Shuffle on"]').click();
+  // auto-advance at the end of a track
+  const t0 = await page.locator('.np-title-text h2').textContent();
+  await page.locator('.np-progress input').evaluate((el) => {
+    const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
+    set.call(el, String(Number(el.max) - 1));
+    el.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  await page.waitForTimeout(1600);
+  check('Track end auto-advances through the playlist', (await page.locator('.np-title-text h2').textContent()) !== t0);
+  // play/pause consistency
+  await page.locator('.np-play').click();
+  const npLabel = await page.locator('.np-play').getAttribute('aria-label');
+  await page.locator('.np-like').click();
+  await shot(page, '16-now-playing');
+  await page.locator('button[aria-label="Back to the landscape"]').click();
+  await settle(page, 300);
+  const mpLabel = await page.locator('.mini-player .play').getAttribute('aria-label');
+  check('Play state is consistent between Now Playing and mini-player', npLabel === mpLabel, `${npLabel} / ${mpLabel}`);
+  const camAfter = await page.evaluate(() => window.__sonic.camera());
+  check('Closing Now Playing restores landscape position and zoom', Math.abs(camAfter.x - camBefore.x) < 1e-6 && Math.abs(camAfter.scale - camBefore.scale) < 1e-6);
+  await page.locator('.mini-player .mp-track').focus();
+  await page.keyboard.press('Enter');
+  check('Keyboard opens Now Playing', await page.locator('.now-playing').isVisible());
+  await page.keyboard.press('Escape');
+  check('Escape returns to the landscape', !(await page.locator('.now-playing').count()));
+
+  // liked songs + delete with undo
+  await page.locator('button[aria-label="Playlists"]').click();
+  check('Liked songs collects likes', /1 song/.test(await page.locator('.pl-list li').first().textContent()));
+  await page.locator('.pl-list button', { hasText: 'Night Drive II' }).click();
+  await page.locator('.pl-hero .text-btn', { hasText: 'Delete' }).click();
+  await page.locator('.dupe-confirm .pill-btn', { hasText: 'Delete' }).click();
+  check('Delete removes the playlist', !(await page.locator('.pl-list .fam-title', { hasText: 'Night Drive II' }).count()));
+  await page.locator('.toast button', { hasText: 'Undo' }).click();
+  check('Undo restores a deleted playlist', await page.locator('.pl-list .fam-title', { hasText: 'Night Drive II' }).isVisible());
+  check('No runtime errors (playlists / Now Playing)', errors.length === 0, errors.slice(0, 3).join(' | '));
+  await ctx.close();
+}
+
+// ── Phase 1.5 on iPhone ───────────────────────────────────────────────────
+{
+  const { ctx, page, errors } = await newPage({ ...devices['iPhone 13'] });
+  await page.goto(BASE);
+  await ready(page);
+  await settle(page, 800);
+  await page.evaluate(() => window.__sonic.zoomTo(4.4, 'paper-boats'));
+  await settle(page, 600);
+  const p = await page.evaluate(() => window.__sonic.screenOf('paper-boats'));
+  await page.touchscreen.tap(p.x, p.y);
+  await settle(page, 400);
+  await page.locator('.mini-player .mp-text').tap();
+  await settle(page, 600);
+  check('iphone: tapping the mini-player opens Now Playing', await page.locator('.now-playing').isVisible());
+  const small = await page.locator('.np-controls button, .np-action, .np-head button').evaluateAll((els) => els.filter((e) => { const r = e.getBoundingClientRect(); return r.width < 44 || r.height < 44; }).length);
+  check('iphone: Now Playing controls are at least 44px', small === 0, `${small} too small`);
+  await shot(page, '23-iphone-now-playing');
+  await page.locator('.np-action', { hasText: 'Add to playlist' }).tap();
+  await page.locator('.modal input').fill('Morning');
+  await page.locator('.modal button', { hasText: 'Create' }).tap();
+  await page.locator('button[aria-label="Back to the landscape"]').tap();
+  await page.locator('button[aria-label="Playlists"]').tap();
+  await page.locator('.pl-list button', { hasText: 'Morning' }).tap();
+  await settle(page, 300);
+  await shot(page, '24-iphone-playlist');
+  check('iphone: playlist created from Now Playing', (await page.locator('.pl-tracks li').count()) === 1);
+  check('No runtime errors (iphone Now Playing)', errors.length === 0, errors.slice(0, 3).join(' | '));
   await ctx.close();
 }
 
