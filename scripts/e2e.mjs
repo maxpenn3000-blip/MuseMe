@@ -4,7 +4,7 @@
  * Env: BASE_URL (default http://localhost:5173/), SHOTS (default docs/screenshots)
  */
 import { createRequire } from 'node:module';
-import { mkdirSync } from 'node:fs';
+import { mkdirSync, readFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 
 const require = createRequire(import.meta.url);
@@ -474,6 +474,191 @@ for (const [name, device] of [
   const mp = await page.evaluate(() => window.__sonic.modulation());
   check('Expression fades out when paused', mp.bass + mp.ripple + mp.pulse < 0.02, JSON.stringify(mp, (k, v) => (typeof v === 'number' ? +v.toFixed(3) : v)));
   check('No runtime errors (colour engine / immersive)', errors.length === 0, errors.slice(0, 3).join(' | '));
+  await ctx.close();
+}
+
+// ── Real music: YouTube links → AcousticBrainz colour → YouTube player ───
+// Every network service is mocked (fixtures are real CC0 AcousticBrainz data);
+// the YouTube IFrame API is replaced by a fake player that records calls.
+{
+  const fx = JSON.parse(readFileSync(new URL('../src/services/__fixtures__/acousticbrainz.json', import.meta.url), 'utf8')).songs;
+  const VIDS = { adele: 'hLQl3WQQoQ0', unknown: 'zzzzzzzzzz1', search: 'fJ9rUzIMcZQ' };
+  const fakeYT = `
+    window.__yt = { calls: [], state: -1, time: 0 };
+    window.YT = { Player: function (el, opts) {
+      const f = document.createElement('iframe'); f.className = 'fake-yt'; f.src = 'about:blank';
+      f.style.cssText = 'width:100%;height:100%;border:0;background:#200';
+      el.replaceWith(f);
+      const y = window.__yt; let iv = null;
+      const set = (s) => { y.state = s; opts.events.onStateChange({ data: s });
+        clearInterval(iv); if (s === 1) iv = setInterval(() => (y.time += 0.25), 250); };
+      Object.assign(this, {
+        loadVideoById: (o) => { y.calls.push(['load', o.videoId]); y.time = o.startSeconds || 0; setTimeout(() => set(1), 30); },
+        cueVideoById: (o) => { y.calls.push(['cue', o.videoId]); set(5); },
+        playVideo: () => { y.calls.push(['play']); set(1); },
+        pauseVideo: () => { y.calls.push(['pause']); if (y.state === 1) set(2); },
+        seekTo: (t) => { y.calls.push(['seek', t]); y.time = t; },
+        getPlayerState: () => y.state, getCurrentTime: () => y.time, getDuration: () => 285,
+      });
+      y.host = opts.host;
+      setTimeout(() => opts.events.onReady(), 10);
+    } };
+    setTimeout(() => window.onYouTubeIframeAPIReady && window.onYouTubeIframeAPIReady(), 0);`;
+  const routes = async (ctx) => {
+    await ctx.route('https://www.youtube.com/iframe_api', (r) => r.fulfill({ contentType: 'text/javascript', body: fakeYT }));
+    await ctx.route('https://www.youtube.com/oembed**', (r) => {
+      const v = new URL(new URL(r.request().url()).searchParams.get('url')).searchParams.get('v');
+      const t = { [VIDS.adele]: ['Adele - Someone Like You (Official Music Video)', 'AdeleVEVO'], [VIDS.unknown]: ['Nobody Yet - Brand New Song (Official Audio)', 'Nobody Yet'] }[v];
+      return t ? r.fulfill({ json: { title: t[0], author_name: t[1] } }) : r.fulfill({ status: 404, body: 'Not Found' });
+    });
+    await ctx.route('https://www.googleapis.com/youtube/v3/**', (r) => {
+      const u = new URL(r.request().url());
+      if (u.pathname.endsWith('/search'))
+        return r.fulfill({ json: { items: [{ id: { videoId: VIDS.search }, snippet: { title: 'Teardrop', channelTitle: 'Massive Attack - Topic', thumbnails: {} } }] } });
+      const ids = u.searchParams.get('id').split(',');
+      return r.fulfill({ json: { items: ids.map((id) => ({ id, snippet: { title: id === VIDS.search ? 'Teardrop' : 'Adele - Someone Like You', channelTitle: 'x' }, contentDetails: { duration: 'PT4M45S' }, status: { madeForKids: false } })) } });
+    });
+    const map = { 'Someone Like You': 'Someone_Like_You', Teardrop: 'Teardrop' };
+    await ctx.route('https://musicbrainz.org/**', (r) => {
+      const q = new URL(r.request().url()).searchParams.get('query');
+      const hit = Object.keys(map).find((k) => q.includes(k));
+      return r.fulfill({ json: { recordings: hit ? [{ id: fx[map[hit]].id, title: hit, score: 100, 'artist-credit': [{ name: hit === 'Teardrop' ? 'Massive Attack' : 'Adele' }] }] : [] } });
+    });
+    await ctx.route('https://acousticbrainz.org/**', (r) => {
+      const u = new URL(r.request().url());
+      const ids = u.searchParams.get('recording_ids').split(';');
+      const out = {};
+      for (const [, song] of Object.entries(fx)) if (ids.includes(song.id)) out[song.id] = { 0: u.pathname.includes('high') ? song.high : song.low };
+      return r.fulfill({ json: out });
+    });
+  };
+
+  const { ctx, page, errors } = await newPage({ reducedMotion: 'reduce' });
+  await routes(ctx);
+  await page.goto(BASE);
+  await ready(page);
+  const before = await page.evaluate(() => window.__sonic.libraryCount());
+  await page.getByRole('button', { name: 'Add music from YouTube' }).click();
+  check('YouTube: Add music sheet opens', await page.locator('.add-music-sheet').isVisible());
+  await page.getByLabel('YouTube links').fill(`https://youtu.be/${VIDS.adele}\nhttps://www.youtube.com/watch?v=${VIDS.unknown}\nhttps://www.youtube.com/playlist?list=PLabcdefghijkl\nnot-a-link`);
+  await page.getByRole('button', { name: 'Add to My Library' }).click();
+  await page.waitForFunction(() => document.querySelectorAll('.import-list .imp-analysing, .import-list .imp-fetching').length === 0 && document.querySelectorAll('.import-list li').length >= 4, null, { timeout: 15000 });
+  await settle(page, 600);
+  await shot(page, '40-add-music');
+  const statuses = await page.locator('.import-list li').evaluateAll((els) => els.map((e) => e.className + ': ' + e.textContent));
+  check('YouTube: pasted links become songs (keyless)', statuses.some((t) => t.includes('imp-done') && t.includes('Someone Like You')), statuses.join(' | '));
+  check('YouTube: playlist without key is explained, junk is rejected', statuses.some((t) => t.includes('imp-error') && t.includes('API key')) && statuses.some((t) => t.includes('Not a YouTube link')));
+  const adele = await page.evaluate((id) => window.__sonic.track('yt:' + id), VIDS.adele);
+  const unk = await page.evaluate((id) => window.__sonic.track('yt:' + id), VIDS.unknown);
+  check('YouTube: matched song is coloured from AcousticBrainz', adele?.source === 'acousticbrainz' && adele.chroma > 0.03, JSON.stringify(adele));
+  check('YouTube: unmatched song is grey, in “Not yet analysed”', unk?.source === 'none' && unk.chroma < 0.002 && unk.hood === 'unanalysed', JSON.stringify(unk));
+  check('YouTube: both songs filed in My Library', (await page.evaluate(() => window.__sonic.libraryCount())) === before + 2);
+
+  // play without key → explained, nothing loads
+  await page.locator('.import-list li', { hasText: 'Someone Like You' }).getByRole('button', { name: 'Show' }).click();
+  await settle(page, 500);
+  await page.evaluate((id) => window.__sonic.play('yt:' + id), VIDS.adele);
+  await settle(page, 500);
+  let pl = await page.evaluate(() => window.__sonic.player());
+  check('YouTube: playing without a key asks for one', pl.trackId === 'yt:' + VIDS.adele && !pl.playing && /API key/.test(pl.notice ?? ''), pl.notice);
+  check('YouTube: player is not shown without a key', await page.locator('.yt-host.off').count() === 1);
+
+  // add a key in Settings
+  await page.getByRole('button', { name: 'Context and settings' }).click();
+  await page.getByLabel('YouTube Data API key').fill('test-key-not-real');
+  await page.locator('.key-row').getByRole('button', { name: 'Save' }).click();
+  await page.getByRole('button', { name: 'Close settings' }).click();
+  await page.locator('.mini-player .mp-track').click(); // opens Now Playing
+  await settle(page, 400);
+  await page.locator('.np-play').click();
+  await page.waitForFunction(() => window.__yt && window.__yt.state === 1, null, { timeout: 8000 });
+  await settle(page, 1200);
+  pl = await page.evaluate(() => window.__sonic.player());
+  const yt = await page.evaluate(() => window.__yt);
+  check('YouTube: privacy-enhanced player loads the video', yt.calls.some((c) => (c[0] === 'load' || c[0] === 'cue') && c[1] === VIDS.adele) && yt.host === 'https://www.youtube-nocookie.com', JSON.stringify(yt.calls));
+  check('YouTube: real position drives the player UI', pl.playing && pl.position > 0.4, `${pl.position.toFixed(2)} s`);
+  const geo = await page.evaluate(() => {
+    const h = document.querySelector('.yt-host').getBoundingClientRect();
+    const s = document.querySelector('[data-yt-slot="np"]').getBoundingClientRect();
+    const top = document.elementFromPoint(h.left + h.width / 2, h.top + h.height / 2);
+    return { w: h.width, h: h.height, dx: Math.abs(h.left - s.left), dy: Math.abs(h.top - s.top), onTop: !!top?.closest('.yt-host') };
+  });
+  check('YouTube: player sits in the Now Playing artwork, ≥200×200, nothing on top', geo.w >= 200 && geo.h >= 200 && geo.dx < 2 && geo.dy < 2 && geo.onTop, JSON.stringify(geo));
+  const dur = await page.evaluate((id) => window.__sonic.track('yt:' + id).durationSec, VIDS.adele);
+  check('YouTube: duration learned from the player / API', dur > 200, `${dur} s`);
+  await shot(page, '41-youtube-now-playing');
+
+  // immersive
+  await page.locator('.np-action', { hasText: 'Immerse' }).click();
+  await settle(page, 800);
+  const ig = await page.evaluate(() => {
+    const h = document.querySelector('.yt-host').getBoundingClientRect();
+    const s = document.querySelector('[data-yt-slot="imm"]').getBoundingClientRect();
+    return { w: h.width, h: h.height, dx: Math.abs(h.left - s.left), dy: Math.abs(h.top - s.top) };
+  });
+  check('YouTube: player stays visible in the immersive view', ig.w >= 200 && ig.h >= 200 && ig.dx < 2 && ig.dy < 2, JSON.stringify(ig));
+  check('YouTube: immersive note says visuals are estimated, not live audio', (await page.locator('.imm-note').textContent()).includes('not its live audio'));
+  await shot(page, '42-youtube-immersive');
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Escape');
+  await settle(page, 600);
+  const docked = await page.evaluate(() => document.querySelector('.yt-host').className);
+  check('YouTube: player docks above the mini-player in the landscape', docked.includes('docked') && !docked.includes('off'), docked);
+
+  // no background playback
+  await page.evaluate(() => {
+    Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'hidden' });
+    document.dispatchEvent(new Event('visibilitychange'));
+  });
+  await settle(page, 300);
+  pl = await page.evaluate(() => window.__sonic.player());
+  check('YouTube: hiding the tab pauses (no background playback)', !pl.playing && (await page.evaluate(() => window.__yt.state)) === 2);
+  await page.evaluate(() => {
+    Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'visible' });
+  });
+  await page.locator('.mini-player .play').click();
+  await settle(page, 400);
+  await page.locator('.yt-collapse').click();
+  await settle(page, 300);
+  pl = await page.evaluate(() => window.__sonic.player());
+  check('YouTube: hiding the player pauses it', !pl.playing && (await page.locator('.yt-host.off').count()) === 1);
+  await shot(page, '43-youtube-docked-paused');
+
+  // search (with key)
+  await page.getByRole('button', { name: 'Add music from YouTube' }).click();
+  await page.getByRole('tab', { name: 'Search YouTube' }).click();
+  await page.getByLabel('Search YouTube').fill('teardrop massive attack');
+  await page.locator('.add-music-sheet .search-field').getByRole('button', { name: 'Search' }).click();
+  await page.locator('.yt-results li').first().waitFor();
+  check('YouTube: search shows results with attribution', (await page.locator('.yt-results .yt-badge').count()) >= 1);
+  await page.locator('.yt-results li').first().getByRole('button', { name: /Add/ }).click();
+  await page.waitForFunction((id) => window.__sonic.track('yt:' + id)?.source === 'acousticbrainz', VIDS.search, { timeout: 10000 });
+  check('YouTube: a searched song is added and analysed', true);
+  await shot(page, '44-youtube-search');
+  await page.getByRole('button', { name: 'Close add music' }).click();
+
+  // provenance + persistence + removal
+  await page.reload();
+  await ready(page);
+  await settle(page, 600);
+  const kept = await page.evaluate((v) => [window.__sonic.track('yt:' + v.adele)?.source, window.__sonic.track('yt:' + v.unknown)?.source, window.__sonic.track('yt:' + v.search)?.source], VIDS);
+  check('YouTube: songs and analyses persist across reloads', kept.join() === 'acousticbrainz,none,acousticbrainz', kept.join());
+  await page.getByRole('button', { name: 'Search', exact: true }).click();
+  await page.getByPlaceholder('Search My Library').fill('Brand New Song');
+  await settle(page, 400);
+  check('YouTube: rows show the YouTube badge and “Not analysed”', (await page.locator('.track-row', { hasText: 'Brand New Song' }).locator('.yt-badge').count()) === 1 && (await page.locator('.track-row', { hasText: 'Brand New Song' }).getByText('Not analysed').count()) === 1);
+  await page.getByRole('button', { name: 'Close search' }).click().catch(() => {});
+  await page.evaluate((id) => window.__sonic.inspect('yt:' + id), VIDS.unknown);
+  await settle(page, 400);
+  const prov = await page.locator('.inspect-sheet').textContent();
+  check('YouTube: inspector explains why a song is not analysed', /Not analysed: No MusicBrainz recording matched/.test(prov), prov.slice(0, 120));
+  await shot(page, '45-youtube-unanalysed-inspect');
+  await page.getByRole('button', { name: 'Remove song' }).click();
+  await settle(page, 300);
+  check('YouTube: Remove song deletes it', (await page.evaluate((id) => window.__sonic.track('yt:' + id), VIDS.unknown)) === null);
+  const leaked = await page.evaluate(() => JSON.stringify(localStorage));
+  check('YouTube: no audio/video is cached, only metadata', !/blob:|data:audio|data:video/.test(leaked) && leaked.length < 200000, `${(leaked.length / 1024).toFixed(1)} KB stored`);
+  check('No runtime errors (YouTube)', errors.length === 0, errors.slice(0, 3).join(' | '));
   await ctx.close();
 }
 

@@ -17,6 +17,7 @@ import {
   addToLibrary,
   getState,
   inspect,
+  loadTrack,
   moodListeningPath,
   removeFromLibrary,
   select,
@@ -1116,6 +1117,16 @@ export class Landscape {
       activePoints: () => this.active.length,
       drawnAnchors: () => (this.renderer as { drawn?: number }).drawn ?? null,
       modulation: () => ({ ...this.mod }),
+      track: (id: TrackId) => {
+        const v = getState().index?.get(id);
+        if (!v) return null;
+        const lab = v.fingerprint.lab;
+        return { source: v.analysis.source, chroma: Math.hypot(lab[1], lab[2]), hood: v.hood.id, durationSec: v.track.durationSec };
+      },
+      player: () => ({ ...getState().player }),
+      libraryCount: () => getState().libraryIds.size,
+      play: (id: TrackId) => loadTrack(id, { autoplay: true }),
+      inspect: (id: TrackId) => inspect(id),
       zoomTo: (u: number, id?: TrackId) => {
         const c = id ? getState().index?.coords(id) : null;
         const scale = (Math.min(this.w, this.h) / 20) * u;

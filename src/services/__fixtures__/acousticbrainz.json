@@ -1,0 +1,761 @@
+{
+ "_source": "AcousticBrainz (CC0), fetched 2026-12-05; one matched recording per song, trimmed to the fields Sonic Landscape uses",
+ "songs": {
+  "Bohemian_Rhapsody": {
+   "id": "3eea5cf7-feba-49bc-be94-1b155dbcb165",
+   "low": {
+    "lowlevel": {
+     "spectral_centroid": {
+      "mean": 3796.57055664
+     },
+     "spectral_flux": {
+      "mean": 0.155087321997
+     },
+     "dissonance": {
+      "mean": 0.495616734028
+     },
+     "dynamic_complexity": 0.122384682298
+    },
+    "rhythm": {
+     "bpm": 133.008239746,
+     "onset_rate": 0.00275316648185,
+     "danceability": 1.67579746246
+    },
+    "tonal": {
+     "key_key": "C",
+     "key_scale": "minor",
+     "key_strength": 0.262082368135
+    },
+    "metadata": {
+     "audio_properties": {
+      "length": 363.206542969
+     }
+    }
+   },
+   "high": {
+    "highlevel": {
+     "mood_happy": {
+      "all": {
+       "happy": 0.0265555009246,
+       "not_happy": 0.973444521427
+      }
+     },
+     "mood_sad": {
+      "all": {
+       "not_sad": 0.855828046799,
+       "sad": 0.144171968102
+      }
+     },
+     "mood_relaxed": {
+      "all": {
+       "not_relaxed": 0.191182896495,
+       "relaxed": 0.808817088604
+      }
+     },
+     "mood_aggressive": {
+      "all": {
+       "aggressive": 3.00000096379e-14,
+       "not_aggressive": 1
+      }
+     },
+     "mood_acoustic": {
+      "all": {
+       "acoustic": 0.0955903604627,
+       "not_acoustic": 0.904409646988
+      }
+     },
+     "mood_electronic": {
+      "all": {
+       "electronic": 0.979391694069,
+       "not_electronic": 0.0206082761288
+      }
+     },
+     "voice_instrumental": {
+      "all": {
+       "instrumental": 0.997108101845,
+       "voice": 0.00289189373143
+      }
+     },
+     "danceability": {
+      "all": {
+       "danceable": 0.999999880791,
+       "not_danceable": 1.00000008274e-07
+      }
+     }
+    }
+   }
+  },
+  "Hallelujah": {
+   "id": "00652994-4436-4744-af63-7f627a438b3f",
+   "low": {
+    "lowlevel": {
+     "spectral_centroid": {
+      "mean": 701.171630859
+     },
+     "spectral_flux": {
+      "mean": 0.0405518747866
+     },
+     "dissonance": {
+      "mean": 0.413065284491
+     },
+     "dynamic_complexity": 6.11442136765
+    },
+    "rhythm": {
+     "bpm": 102.78842926,
+     "onset_rate": 2.57007622719,
+     "danceability": 0.906990110874
+    },
+    "tonal": {
+     "key_key": "C",
+     "key_scale": "major",
+     "key_strength": 0.777339994907
+    },
+    "metadata": {
+     "audio_properties": {
+      "length": 255.233734131
+     }
+    }
+   },
+   "high": {
+    "highlevel": {
+     "mood_happy": {
+      "all": {
+       "happy": 1.74893448275e-05,
+       "not_happy": 0.999982535839
+      }
+     },
+     "mood_sad": {
+      "all": {
+       "not_sad": 0.0894410163164,
+       "sad": 0.910558998585
+      }
+     },
+     "mood_relaxed": {
+      "all": {
+       "not_relaxed": 0.261686176062,
+       "relaxed": 0.738313794136
+      }
+     },
+     "mood_aggressive": {
+      "all": {
+       "aggressive": 0.0191373471171,
+       "not_aggressive": 0.980862677097
+      }
+     },
+     "mood_acoustic": {
+      "all": {
+       "acoustic": 0.993715584278,
+       "not_acoustic": 0.00628440827131
+      }
+     },
+     "mood_electronic": {
+      "all": {
+       "electronic": 0.0571154095232,
+       "not_electronic": 0.9428845644
+      }
+     },
+     "voice_instrumental": {
+      "all": {
+       "instrumental": 0.00055658177007,
+       "voice": 0.999443411827
+      }
+     },
+     "danceability": {
+      "all": {
+       "danceable": 0.0160770714283,
+       "not_danceable": 0.983922958374
+      }
+     }
+    }
+   }
+  },
+  "Happy": {
+   "id": "462942e5-a92e-4a6d-bd35-217f0be7970d",
+   "low": {
+    "lowlevel": {
+     "spectral_centroid": {
+      "mean": 882.382080078
+     },
+     "spectral_flux": {
+      "mean": 0.107460744679
+     },
+     "dissonance": {
+      "mean": 0.445022881031
+     },
+     "dynamic_complexity": 2.88535547256
+    },
+    "rhythm": {
+     "bpm": 161.899139404,
+     "onset_rate": 4.37320804596,
+     "danceability": 1.65329945087
+    },
+    "tonal": {
+     "key_key": "F",
+     "key_scale": "minor",
+     "key_strength": 0.779055356979
+    },
+    "metadata": {
+     "audio_properties": {
+      "length": 232.080001831
+     }
+    }
+   },
+   "high": {
+    "highlevel": {
+     "mood_happy": {
+      "all": {
+       "happy": 0.595839202404,
+       "not_happy": 0.404160767794
+      }
+     },
+     "mood_sad": {
+      "all": {
+       "not_sad": 0.616518855095,
+       "sad": 0.383481115103
+      }
+     },
+     "mood_relaxed": {
+      "all": {
+       "not_relaxed": 0.191172093153,
+       "relaxed": 0.808827936649
+      }
+     },
+     "mood_aggressive": {
+      "all": {
+       "aggressive": 3.00000096379e-14,
+       "not_aggressive": 1
+      }
+     },
+     "mood_acoustic": {
+      "all": {
+       "acoustic": 0.00991417467594,
+       "not_acoustic": 0.990085840225
+      }
+     },
+     "mood_electronic": {
+      "all": {
+       "electronic": 0.872570037842,
+       "not_electronic": 0.127429947257
+      }
+     },
+     "voice_instrumental": {
+      "all": {
+       "instrumental": 0.608396112919,
+       "voice": 0.391603887081
+      }
+     },
+     "danceability": {
+      "all": {
+       "danceable": 0.406546890736,
+       "not_danceable": 0.593453109264
+      }
+     }
+    }
+   }
+  },
+  "Hurt": {
+   "id": "25d8de5e-3662-4ffd-8dea-511a696ac3e7",
+   "low": {
+    "lowlevel": {
+     "spectral_centroid": {
+      "mean": 897.824951172
+     },
+     "spectral_flux": {
+      "mean": 0.0478476062417
+     },
+     "dissonance": {
+      "mean": 0.430458039045
+     },
+     "dynamic_complexity": 5.88417053223
+    },
+    "rhythm": {
+     "bpm": 90.9933395386,
+     "onset_rate": 2.66691970825,
+     "danceability": 0.918856739998
+    },
+    "tonal": {
+     "key_key": "C",
+     "key_scale": "major",
+     "key_strength": 0.721210479736
+    },
+    "metadata": {
+     "audio_properties": {
+      "length": 218.592651367
+     }
+    }
+   },
+   "high": {
+    "highlevel": {
+     "mood_happy": {
+      "all": {
+       "happy": 0.279089838266,
+       "not_happy": 0.720910191536
+      }
+     },
+     "mood_sad": {
+      "all": {
+       "not_sad": 0.164600223303,
+       "sad": 0.835399746895
+      }
+     },
+     "mood_relaxed": {
+      "all": {
+       "not_relaxed": 0.425162494183,
+       "relaxed": 0.574837505817
+      }
+     },
+     "mood_aggressive": {
+      "all": {
+       "aggressive": 0.0253134500235,
+       "not_aggressive": 0.974686563015
+      }
+     },
+     "mood_acoustic": {
+      "all": {
+       "acoustic": 0.90125054121,
+       "not_acoustic": 0.0987494364381
+      }
+     },
+     "mood_electronic": {
+      "all": {
+       "electronic": 0.201610773802,
+       "not_electronic": 0.798389196396
+      }
+     },
+     "voice_instrumental": {
+      "all": {
+       "instrumental": 0.146167218685,
+       "voice": 0.853832781315
+      }
+     },
+     "danceability": {
+      "all": {
+       "danceable": 0.0229896251112,
+       "not_danceable": 0.977010369301
+      }
+     }
+    }
+   }
+  },
+  "Levels": {
+   "id": "21b6345e-cadb-4dcb-9019-28128545a933",
+   "low": {
+    "lowlevel": {
+     "spectral_centroid": {
+      "mean": 1634.88354492
+     },
+     "spectral_flux": {
+      "mean": 0.0930414870381
+     },
+     "dissonance": {
+      "mean": 0.464664906263
+     },
+     "dynamic_complexity": 2.99666213989
+    },
+    "rhythm": {
+     "bpm": 127.954376221,
+     "onset_rate": 4.02442216873,
+     "danceability": 1.25699651241
+    },
+    "tonal": {
+     "key_key": "E",
+     "key_scale": "major",
+     "key_strength": 0.684621930122
+    },
+    "metadata": {
+     "audio_properties": {
+      "length": 333.949401855
+     }
+    }
+   },
+   "high": {
+    "highlevel": {
+     "mood_happy": {
+      "all": {
+       "happy": 0.618916988373,
+       "not_happy": 0.381083011627
+      }
+     },
+     "mood_sad": {
+      "all": {
+       "not_sad": 0.800838172436,
+       "sad": 0.199161857367
+      }
+     },
+     "mood_relaxed": {
+      "all": {
+       "not_relaxed": 0.191182896495,
+       "relaxed": 0.808817088604
+      }
+     },
+     "mood_aggressive": {
+      "all": {
+       "aggressive": 0.999999880791,
+       "not_aggressive": 1.00000008274e-07
+      }
+     },
+     "mood_acoustic": {
+      "all": {
+       "acoustic": 0.0955903604627,
+       "not_acoustic": 0.904409646988
+      }
+     },
+     "mood_electronic": {
+      "all": {
+       "electronic": 0.979391694069,
+       "not_electronic": 0.0206082761288
+      }
+     },
+     "voice_instrumental": {
+      "all": {
+       "instrumental": 0.48889157176,
+       "voice": 0.511108458042
+      }
+     },
+     "danceability": {
+      "all": {
+       "danceable": 0.999999880791,
+       "not_danceable": 1.00000008274e-07
+      }
+     }
+    }
+   }
+  },
+  "Master_of_Puppets": {
+   "id": "4844f633-6bc0-4b2b-861c-50d9b112bec2",
+   "low": {
+    "lowlevel": {
+     "spectral_centroid": {
+      "mean": 2009.68701172
+     },
+     "spectral_flux": {
+      "mean": 0.122326955199
+     },
+     "dissonance": {
+      "mean": 0.486272662878
+     },
+     "dynamic_complexity": 1.65147507191
+    },
+    "rhythm": {
+     "bpm": 102.527481079,
+     "onset_rate": 2.95559549332,
+     "danceability": 1.21247279644
+    },
+    "tonal": {
+     "key_key": "F",
+     "key_scale": "major",
+     "key_strength": 0.688921630383
+    },
+    "metadata": {
+     "audio_properties": {
+      "length": 254.412567139
+     }
+    }
+   },
+   "high": {
+    "highlevel": {
+     "mood_happy": {
+      "all": {
+       "happy": 0.225760012865,
+       "not_happy": 0.774240016937
+      }
+     },
+     "mood_sad": {
+      "all": {
+       "not_sad": 0.95853549242,
+       "sad": 0.0414645113051
+      }
+     },
+     "mood_relaxed": {
+      "all": {
+       "not_relaxed": 0.987808406353,
+       "relaxed": 0.0121915731579
+      }
+     },
+     "mood_aggressive": {
+      "all": {
+       "aggressive": 0.985320925713,
+       "not_aggressive": 0.0146790919825
+      }
+     },
+     "mood_acoustic": {
+      "all": {
+       "acoustic": 7.68547033658e-06,
+       "not_acoustic": 0.999992311001
+      }
+     },
+     "mood_electronic": {
+      "all": {
+       "electronic": 0.303952455521,
+       "not_electronic": 0.696047544479
+      }
+     },
+     "voice_instrumental": {
+      "all": {
+       "instrumental": 0.00566469226032,
+       "voice": 0.99433529377
+      }
+     },
+     "danceability": {
+      "all": {
+       "danceable": 0.198747172952,
+       "not_danceable": 0.801252841949
+      }
+     }
+    }
+   }
+  },
+  "Someone_Like_You": {
+   "id": "028efe7f-cdfb-4135-846f-848f2fff15b1",
+   "low": {
+    "lowlevel": {
+     "spectral_centroid": {
+      "mean": 1240.06982422
+     },
+     "spectral_flux": {
+      "mean": 0.0534258633852
+     },
+     "dissonance": {
+      "mean": 0.415268748999
+     },
+     "dynamic_complexity": 4.95076704025
+    },
+    "rhythm": {
+     "bpm": 135.043533325,
+     "onset_rate": 2.94173145294,
+     "danceability": 1.00200974941
+    },
+    "tonal": {
+     "key_key": "A",
+     "key_scale": "major",
+     "key_strength": 0.815407335758
+    },
+    "metadata": {
+     "audio_properties": {
+      "length": 295.386657715
+     }
+    }
+   },
+   "high": {
+    "highlevel": {
+     "mood_happy": {
+      "all": {
+       "happy": 0.996115088463,
+       "not_happy": 0.00388488452882
+      }
+     },
+     "mood_sad": {
+      "all": {
+       "not_sad": 0.258072972298,
+       "sad": 0.741927027702
+      }
+     },
+     "mood_relaxed": {
+      "all": {
+       "not_relaxed": 0.224175006151,
+       "relaxed": 0.775824964046
+      }
+     },
+     "mood_aggressive": {
+      "all": {
+       "aggressive": 6.88593354425e-06,
+       "not_aggressive": 0.999993085861
+      }
+     },
+     "mood_acoustic": {
+      "all": {
+       "acoustic": 0.939577996731,
+       "not_acoustic": 0.0604220330715
+      }
+     },
+     "mood_electronic": {
+      "all": {
+       "electronic": 0.203496545553,
+       "not_electronic": 0.796503424644
+      }
+     },
+     "voice_instrumental": {
+      "all": {
+       "instrumental": 0.0140506885946,
+       "voice": 0.985949337482
+      }
+     },
+     "danceability": {
+      "all": {
+       "danceable": 0.0268352273852,
+       "not_danceable": 0.973164796829
+      }
+     }
+    }
+   }
+  },
+  "Teardrop": {
+   "id": "0271933b-2893-4d57-9f74-e97a8d81a18e",
+   "low": {
+    "lowlevel": {
+     "spectral_centroid": {
+      "mean": 926.189147949
+     },
+     "spectral_flux": {
+      "mean": 0.113360628486
+     },
+     "dissonance": {
+      "mean": 0.462253063917
+     },
+     "dynamic_complexity": 4.44870948792
+    },
+    "rhythm": {
+     "bpm": 76.9921646118,
+     "onset_rate": 4.37703037262,
+     "danceability": 1.32375741005
+    },
+    "tonal": {
+     "key_key": "D",
+     "key_scale": "major",
+     "key_strength": 0.682402253151
+    },
+    "metadata": {
+     "audio_properties": {
+      "length": 279.84979248
+     }
+    }
+   },
+   "high": {
+    "highlevel": {
+     "mood_happy": {
+      "all": {
+       "happy": 0.0573863834143,
+       "not_happy": 0.942613601685
+      }
+     },
+     "mood_sad": {
+      "all": {
+       "not_sad": 0.647623419762,
+       "sad": 0.352376610041
+      }
+     },
+     "mood_relaxed": {
+      "all": {
+       "not_relaxed": 0.326543420553,
+       "relaxed": 0.673456609249
+      }
+     },
+     "mood_aggressive": {
+      "all": {
+       "aggressive": 0.110884696245,
+       "not_aggressive": 0.889115273952
+      }
+     },
+     "mood_acoustic": {
+      "all": {
+       "acoustic": 0.304968506098,
+       "not_acoustic": 0.695031523705
+      }
+     },
+     "mood_electronic": {
+      "all": {
+       "electronic": 0.375549733639,
+       "not_electronic": 0.624450266361
+      }
+     },
+     "voice_instrumental": {
+      "all": {
+       "instrumental": 0.00982030294836,
+       "voice": 0.990179717541
+      }
+     },
+     "danceability": {
+      "all": {
+       "danceable": 0.996324419975,
+       "not_danceable": 0.00367555906996
+      }
+     }
+    }
+   }
+  },
+  "Uptown_Funk": {
+   "id": "cc950aa9-12dc-46b6-bca6-ef2b8e374042",
+   "low": {
+    "lowlevel": {
+     "spectral_centroid": {
+      "mean": 1928.453125
+     },
+     "spectral_flux": {
+      "mean": 0.0934475511312
+     },
+     "dissonance": {
+      "mean": 0.469999223948
+     },
+     "dynamic_complexity": 4.97276878357
+    },
+    "rhythm": {
+     "bpm": 115.00579834,
+     "onset_rate": 4.59340429306,
+     "danceability": 1.5370528698
+    },
+    "tonal": {
+     "key_key": "F",
+     "key_scale": "major",
+     "key_strength": 0.658997058868
+    },
+    "metadata": {
+     "audio_properties": {
+      "length": 269.714294434
+     }
+    }
+   },
+   "high": {
+    "highlevel": {
+     "mood_happy": {
+      "all": {
+       "happy": 0.365509480238,
+       "not_happy": 0.634490549564
+      }
+     },
+     "mood_sad": {
+      "all": {
+       "not_sad": 0.912895858288,
+       "sad": 0.0871041491628
+      }
+     },
+     "mood_relaxed": {
+      "all": {
+       "not_relaxed": 0.728378474712,
+       "relaxed": 0.271621495485
+      }
+     },
+     "mood_aggressive": {
+      "all": {
+       "aggressive": 0.583040893078,
+       "not_aggressive": 0.416959136724
+      }
+     },
+     "mood_acoustic": {
+      "all": {
+       "acoustic": 0.00673748133704,
+       "not_acoustic": 0.993262529373
+      }
+     },
+     "mood_electronic": {
+      "all": {
+       "electronic": 0.911106705666,
+       "not_electronic": 0.088893301785
+      }
+     },
+     "voice_instrumental": {
+      "all": {
+       "instrumental": 0.977546513081,
+       "voice": 0.0224534720182
+      }
+     },
+     "danceability": {
+      "all": {
+       "danceable": 0.994083285332,
+       "not_danceable": 0.00591671047732
+      }
+     }
+    }
+   }
+  }
+ }
+}

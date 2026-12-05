@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
 import { MOODS, MOOD_BY_ID, MOOD_MATCH } from '../engine/moods';
 import { contextSignals, contextSuggestion } from '../services/context';
 import {
@@ -21,9 +21,13 @@ import {
   focusTrack,
   setNowPlaying,
   setPlaylistsOpen,
+  setAddMusicOpen,
+  toast,
 } from '../state/store';
 import { artworkCss, formatDuration } from './artwork';
-import { CloseIcon, ListIcon, MoodIcon, MoreIcon, NextIcon, PauseIcon, PlayIcon, PrevIcon, SearchIcon, SparkIcon } from './icons';
+import { isYouTubeTrack } from '../services/userTracks';
+import { YouTubeBadge } from './YouTubeBadge';
+import { CloseIcon, ListIcon, MoodIcon, MoreIcon, PlusIcon, NextIcon, PauseIcon, PlayIcon, PrevIcon, SearchIcon, SparkIcon } from './icons';
 
 // ── Top bar ───────────────────────────────────────────────────────────────
 
@@ -35,6 +39,7 @@ export function TopBar() {
   const libCount = useStore((s) => s.libraryIds.size);
   const catCount = useStore((s) => s.index?.allIds.length ?? 0);
   const playlistsOpen = useStore((s) => s.playlistsOpen);
+  const addOpen = useStore((s) => s.addMusicOpen);
   return (
     <header className="topbar">
       <div className="brand" aria-hidden="true">
@@ -77,6 +82,9 @@ export function TopBar() {
             <SparkIcon />
           </button>
         )}
+        <button className={'icon-btn add-music-btn' + (addOpen ? ' on' : '')} onClick={() => setAddMusicOpen(!addOpen)} aria-expanded={addOpen} aria-label="Add music from YouTube" title="Add music">
+          <PlusIcon />
+        </button>
         <button className="icon-btn" onClick={() => setPanel('settings')} aria-label="Context and settings">
           <MoreIcon />
         </button>
@@ -297,6 +305,7 @@ export function SettingsPanel({ rendererKind }: { rendererKind: string }) {
             ))}
           </div>
         </div>
+        <YouTubeKeySection />
         <div className="section">
           <h3>Library</h3>
           <div className="row-btns">
@@ -307,13 +316,57 @@ export function SettingsPanel({ rendererKind }: { rendererKind: string }) {
         <div className="section">
           <h3>What’s real in this prototype</h3>
           <ul className="honesty">
-            <li><strong>Simulated:</strong> the catalog (all artists, titles, artwork), audio analysis, popularity, playback (a timer — no sound).</li>
-            <li><strong>Real:</strong> the fingerprint → colour/position engine, search, library persistence (on this device), mood scoring, recommendations, lineage graph, the gradient renderer ({rendererKind}).</li>
-            <li><strong>Not connected:</strong> Apple Music, Spotify, YouTube, weather, screen time.</li>
+            <li><strong>Simulated:</strong> the demo catalog (its artists, titles, artwork), its audio analysis, popularity and playback (a timer — no sound).</li>
+            <li><strong>Real:</strong> songs you add from YouTube (played by YouTube’s own player), their measured features from AcousticBrainz when a match exists, the fingerprint → colour/position engine, search, library persistence (on this device), mood scoring, recommendations, lineage graph, the gradient renderer ({rendererKind}).</li>
+            <li><strong>Estimated:</strong> the emotion behind each colour — even for real songs it’s inferred from measurements, with low confidence for valence.</li>
+            <li><strong>Not connected:</strong> Musi (it has no way to export), Apple Music, Spotify, weather, screen time.</li>
           </ul>
         </div>
       </div>
     </section>
+  );
+}
+
+function YouTubeKeySection() {
+  const key = useStore((s) => s.settings.youtubeApiKey);
+  const [draft, setDraft] = useState(key);
+  const [shown, setShown] = useState(false);
+  return (
+    <div className="section">
+      <h3>YouTube</h3>
+      <p className="muted small">
+        Playing YouTube songs, searching YouTube and importing playlists need a free YouTube Data API key of your own. It stays in this browser only and is sent only to Google.
+      </p>
+      <form
+        className="key-row"
+        onSubmit={(e) => {
+          e.preventDefault();
+          updateSettings({ youtubeApiKey: draft.trim() });
+          toast(draft.trim() ? 'YouTube key saved on this device' : 'YouTube key removed');
+        }}
+      >
+        <input
+          type={shown ? 'text' : 'password'}
+          value={draft}
+          onChange={(e) => setDraft(e.target.value)}
+          placeholder="YouTube Data API key"
+          aria-label="YouTube Data API key"
+          autoComplete="off"
+          spellCheck={false}
+        />
+        <button type="button" className="pill-btn" onClick={() => setShown(!shown)}>{shown ? 'Hide' : 'Show'}</button>
+        <button type="submit" className="pill-btn primary" disabled={draft.trim() === key}>Save</button>
+      </form>
+      <details className="small muted">
+        <summary>How to get a key</summary>
+        <ol>
+          <li>Open console.cloud.google.com, create a project, and enable “YouTube Data API v3”.</li>
+          <li>Under Credentials, create an API key.</li>
+          <li>Restrict it: Application restrictions → Websites, add this site’s address; API restrictions → YouTube Data API v3.</li>
+          <li>Paste it here. The free quota allows about 100 searches a day; pasting links costs almost nothing.</li>
+        </ol>
+      </details>
+    </div>
   );
 }
 
@@ -330,7 +383,9 @@ export function MiniPlayer() {
       </footer>
     );
   }
-  const frac = p.position / v.track.durationSec;
+  const yt = isYouTubeTrack(v.track);
+  const dur = Math.max(1, v.track.durationSec || 0);
+  const frac = Math.min(1, p.position / dur);
   const stop = (e: { stopPropagation: () => void }) => e.stopPropagation();
   return (
     <footer
@@ -343,9 +398,9 @@ export function MiniPlayer() {
         role="slider"
         aria-label="Playback position"
         aria-valuemin={0}
-        aria-valuemax={Math.round(v.track.durationSec)}
+        aria-valuemax={Math.round(dur)}
         aria-valuenow={Math.round(p.position)}
-        aria-valuetext={`${formatDuration(p.position)} of ${formatDuration(v.track.durationSec)}`}
+        aria-valuetext={`${formatDuration(p.position)} of ${formatDuration(dur)}`}
         tabIndex={0}
         onClick={(e) => {
           e.stopPropagation();
@@ -353,8 +408,8 @@ export function MiniPlayer() {
           seek((e.clientX - r.left) / r.width);
         }}
         onKeyDown={(e) => {
-          if (e.key === 'ArrowRight') seek(frac + 10 / v.track.durationSec);
-          if (e.key === 'ArrowLeft') seek(frac - 10 / v.track.durationSec);
+          if (e.key === 'ArrowRight') seek(frac + 10 / dur);
+          if (e.key === 'ArrowLeft') seek(frac - 10 / dur);
         }}
       >
         <span style={{ width: `${frac * 100}%` }} />
@@ -365,14 +420,18 @@ export function MiniPlayer() {
           <span className="mp-title">{v.displayTitle}</span>
           <span className="mp-sub">
             {v.artistName}
-            <span className="sim-badge" title="No audio is playing — playback is simulated in this prototype">
-              {p.notice ? p.notice : 'Simulated preview · no audio'}
-            </span>
+            {yt && !p.notice ? (
+              <YouTubeBadge />
+            ) : (
+              <span className="sim-badge" title={yt ? undefined : 'No audio is playing — playback is simulated in this prototype'}>
+                {p.notice ? p.notice : 'Simulated preview · no audio'}
+              </span>
+            )}
           </span>
         </span>
       </button>
       <span className="mp-time" aria-hidden="true">
-        {formatDuration(p.position)} / {formatDuration(v.track.durationSec)}
+        {formatDuration(p.position)} / {formatDuration(dur)}
       </span>
       <div className="mp-controls" onClick={stop}>
         <button className="icon-btn" onClick={prev} aria-label="Previous">

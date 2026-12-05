@@ -55,6 +55,18 @@ export const NEIGHBORHOODS: Neighborhood[] = PROTOS.map(({ id, name, description
   }),
 }));
 
+/**
+ * Songs without an analysis can't be placed by their sound. They wait in a
+ * clearly labelled area below the landscape instead of being guessed into it.
+ */
+export const UNANALYSED_HARBOUR: Neighborhood = {
+  id: 'unanalysed',
+  name: 'Not yet analysed',
+  description: 'Songs we found no audio analysis for. Their colour and place are unknown, not guessed.',
+  anchor: { x: 0, y: -17 },
+};
+NEIGHBORHOODS.push(UNANALYSED_HARBOUR);
+
 export function nearestNeighborhood(p: Point): Neighborhood {
   let best = NEIGHBORHOODS[0];
   let bestD = Infinity;

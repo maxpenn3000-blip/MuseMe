@@ -92,7 +92,15 @@ export const PITCH_CLASSES = ['C', 'C♯', 'D', 'E♭', 'E', 'F', 'F♯', 'G', '
  */
 export interface AudioAnalysis {
   trackId: TrackId;
-  source: 'simulated' | 'provider' | 'analyzed';
+  source: 'simulated' | 'provider' | 'analyzed' | 'acousticbrainz' | 'none';
+  /**
+   * Direct perceived-emotion estimates with confidence (0..1), when the
+   * source provides a better route than the simulated fields. If absent,
+   * estimateAffect() derives affect from the fields below.
+   */
+  affect?: { valence: number; arousal: number; valenceConfidence: number; arousalConfidence: number; method: string };
+  /** Where these numbers came from (shown to the user). */
+  provenance?: AnalysisProvenance;
   key: number; // 0..11 pitch class
   mode: Mode;
   bpm: number;
@@ -117,6 +125,17 @@ export interface AudioAnalysis {
   /** Optional learned embedding (e.g. from an audio model). Not used in Phase 1. */
   embedding?: number[];
 }
+
+export type AnalysisProvenance =
+  | {
+      kind: 'acousticbrainz';
+      /** MusicBrainz recording ids whose AcousticBrainz analyses were combined (median). */
+      recordingIds: string[];
+      /** How the YouTube title was matched in MusicBrainz. */
+      matched: { title: string; artist: string; score: number };
+      fetchedAt: number;
+    }
+  | { kind: 'none'; reason: string; fetchedAt: number };
 
 /** Derived visual + similarity identity of a track. */
 export interface Fingerprint {

@@ -130,6 +130,17 @@ same landscape, centred on the playing track, with the chrome hidden and stronge
 (still bounded) playback expression. That way the home gradient and the
 visualizer always share one colour identity.
 
+## Real music (YouTube + AcousticBrainz)
+
+- `services/youtube.ts` — link parsing, title → artist/song, keyless oEmbed, Data API (videos incl. Made-for-Kids, search, playlists).
+- `services/acousticbrainz.ts` — MusicBrainz match → AcousticBrainz features → `AudioAnalysis` with `affect` confidences and `provenance`; rate-limited.
+- `services/userTracks.ts` — the user's songs (`yt:<videoId>`), persisted separately and merged into the catalog in a fixed order so coordinates stay stable; library coordinates stay pinned, except a song whose analysis just arrived.
+- `state/store.ts` — `importFromYouTube`, background analysis, 30-day metadata refresh, retry/edit/remove, key gating, and `ytReport` (the real player reports position/duration/end; the simulated timer skips YouTube tracks).
+- `ui/YouTubeHost.tsx` — one IFrame player that moves between slots (immersive → Now Playing → dock), pauses when hidden.
+- `ui/AddMusic.tsx`, Settings → YouTube, provenance in Details.
+
+Policy decisions are recorded in [YOUTUBE.md](YOUTUBE.md).
+
 ## Milestone report
 
 | Milestone | Status | Evidence |
@@ -150,7 +161,10 @@ colour mathematics, feature residualisation, colour identity, playback expressio
 
 ## Known limitations (honest list)
 
-- **No real music.** Catalog, analysis and playback are simulated; no audio plays.
+- **Real music only via YouTube.** The demo catalog stays simulated. YouTube songs need the
+  user's own API key to play, can't play in the background or on the lock screen (YouTube
+  policy), and real playback in the iframe was **not** testable here (headless browser; a
+  fake player stands in for e2e). AcousticBrainz coverage is partial and ends in 2022.
 - **Verified in headless Chromium with software GL (SwiftShader)** at desktop,
   iPhone 13 and Pixel 7 viewports. Not yet tested on physical devices or in
   Safari/Firefox. Software-GL frame rate (≈4 fps with 1,670 tracks) says nothing

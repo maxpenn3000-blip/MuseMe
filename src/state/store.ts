@@ -14,6 +14,10 @@ import { dayPhase, type DayPhase } from '../services/context';
 import { loadLibrary, loadLikes, loadPlaylistsRaw, loadSettings, saveLibrary, saveLikes, savePlaylists, saveSettings } from '../services/libraryRepo';
 import { addTracks, createPlaylist, moveTrack, removeAt, renamePlaylist, sanitizePlaylists, type AddResult, type Playlist } from '../engine/playlists';
 import { cycleRepeat, makeQueue, nextIndex, prevIndex, setShuffle, type QueueState, type RepeatMode } from '../engine/queue';
+import type { Catalog } from '../data/types';
+import { analyseSong, unanalysed } from '../services/acousticbrainz';
+import { isYouTubeTrack, loadUserTracks, mergeUserTracks, saveUserTracks, staleRecords, trackIdForVideo, type UserTrackRecord } from '../services/userTracks';
+import { METADATA_MAX_AGE_MS, oEmbed, parseMusicTitle, parseYouTubeLinks, playlistVideoIds, videosDetails, YouTubeError, type YouTubeVideo } from '../services/youtube';
 
 export type SearchScope = 'discover' | 'library';
 export type DiscoveryDirection = 'balanced' | 'trending' | 'new';
@@ -24,6 +28,8 @@ export interface Settings {
   colorModel: 'affect+acoustic' | 'affect';
   /** Gradient blending: chroma-preserving OKLab or plain OKLab. */
   blend: 'chroma' | 'oklab';
+  /** The user's own YouTube Data API key — stored only in this browser. */
+  youtubeApiKey: string;
   reducedMotion: 'system' | 'reduce' | 'full';
   discoveryDirection: DiscoveryDirection;
   dismissedSuggestions: string[];
@@ -45,6 +51,16 @@ export interface PlayerState {
   source: { kind: 'playlist'; id: string } | null;
   /** Set when a track cannot be previewed. */
   notice: string | null;
+  /** Incremented on every user seek, so a real player knows to jump. */
+  seekNonce: number;
+}
+
+export interface ImportItem {
+  key: string;
+  label: string;
+  status: 'fetching' | 'analysing' | 'done' | 'unanalysed' | 'error';
+  message?: string;
+  trackId?: TrackId;
 }
 
 export interface AppState {
@@ -79,6 +95,11 @@ export interface AppState {
   /** Non-null while the "Add to playlist" picker is open. */
   addToPlaylistIds: TrackId[] | null;
   nowPlayingOpen: boolean;
+  /** Songs brought in from YouTube (persisted). */
+  userTracks: UserTrackRecord[];
+  /** Progress of the current / last import, for the Add music sheet. */
+  imports: ImportItem[];
+  addMusicOpen: boolean;
   /** Immersive visualizer: the landscape itself, around the playing track. */
   immersive: boolean;
   /** World to return to when the immersive view closes (if it switched). */
@@ -89,6 +110,7 @@ const DEFAULT_SETTINGS: Settings = {
   timeAtmosphere: true,
   colorModel: 'affect+acoustic',
   blend: 'chroma',
+  youtubeApiKey: '',
   reducedMotion: 'system',
   discoveryDirection: 'balanced',
   dismissedSuggestions: [],
@@ -113,7 +135,10 @@ let state: AppState = {
   search: { open: false, scope: 'discover', query: '' },
   moodOpen: false,
   settingsOpen: false,
-  player: { trackId: null, playing: false, position: 0, queue: [], base: [], index: 0, shuffle: false, repeat: 'off', queueLabel: '', source: null, notice: null },
+  player: { trackId: null, playing: false, position: 0, queue: [], base: [], index: 0, shuffle: false, repeat: 'off', queueLabel: '', source: null, notice: null, seekNonce: 0 },
+  userTracks: [],
+  imports: [],
+  addMusicOpen: false,
   playlists: [],
   likes: new Set(loadLikes()),
   playlistsOpen: false,
@@ -174,7 +199,9 @@ function recomputeDerived(patch: Partial<AppState> = {}): Partial<AppState> {
 export async function boot() {
   set({ status: 'loading', error: null });
   try {
-    const catalog = await simulatedProvider.load();
+    baseCatalog = await simulatedProvider.load();
+    const userTracks = loadUserTracks();
+    const catalog = composeCatalog(userTracks);
     const snap = loadLibrary();
     const pinned = new Map(snap.entries.map((e) => [e.trackId, e.coords]));
     const index = new CatalogIndex(catalog, pinned);
@@ -188,10 +215,242 @@ export async function boot() {
     const known = (id: TrackId) => catalog.tracks.has(id);
     const playlists = sanitizePlaylists(loadPlaylistsRaw(), known);
     const likes = new Set([...state.likes].filter(known));
-    set(recomputeDerived({ status: 'ready', index, library, libraryIds, playlists, likes, cameraCommand: { kind: 'fit', nonce: ++nonce } }));
+    set(recomputeDerived({ status: 'ready', index, library, libraryIds, playlists, likes, userTracks, cameraCommand: { kind: 'fit', nonce: ++nonce } }));
+    void maintainUserTracks();
   } catch (e) {
     set({ status: 'error', error: e instanceof Error ? e.message : String(e) });
   }
+}
+
+// ── real music (YouTube + AcousticBrainz) ─────────────────────────────────
+
+let baseCatalog: Catalog | null = null;
+
+/** The simulated catalog plus the user's own songs, in a stable order. */
+function composeCatalog(userTracks: UserTrackRecord[]): Catalog {
+  const b = baseCatalog!;
+  const c: Catalog = {
+    tracks: new Map(b.tracks),
+    artists: new Map(b.artists),
+    albums: new Map(b.albums),
+    analyses: new Map(b.analyses),
+    relationships: b.relationships,
+    order: [...b.order],
+  };
+  return mergeUserTracks(c, userTracks);
+}
+
+/**
+ * Rebuild the index after user tracks change. Library coordinates stay
+ * pinned (nothing the user owns moves), except for tracks listed in
+ * `replace`, whose analysis just changed and must be placed again.
+ */
+function rebuildWith(userTracks: UserTrackRecord[], replace: TrackId[] = []) {
+  saveUserTracks(userTracks);
+  const redo = new Set(replace);
+  const pinned = new Map(state.library.filter((e) => !redo.has(e.trackId)).map((e) => [e.trackId, e.coords]));
+  const index = new CatalogIndex(composeCatalog(userTracks), pinned);
+  const known = new Set(index.allIds);
+  const library = state.library.filter((e) => known.has(e.trackId)).map((e) => (redo.has(e.trackId) ? { ...e, coords: { ...index.coords(e.trackId)! } } : e));
+  if (redo.size || library.length !== state.library.length) saveLibrary(library);
+  set(recomputeDerived({ index, userTracks, library, libraryIds: new Set(library.map((e) => e.trackId)) }));
+}
+
+function setImport(key: string, patch: Partial<ImportItem>) {
+  const imports = state.imports.map((it) => (it.key === key ? { ...it, ...patch } : it));
+  set({ imports });
+}
+
+export function setAddMusicOpen(open: boolean) {
+  set({ addMusicOpen: open, moodOpen: false, settingsOpen: false, search: { ...state.search, open: false }, playlistsOpen: false, ...(open ? {} : { imports: state.imports.filter((i) => i.status === 'fetching' || i.status === 'analysing') }) });
+}
+
+const videoMeta = async (ids: string[]): Promise<Map<string, YouTubeVideo | YouTubeError>> => {
+  const key = state.settings.youtubeApiKey.trim();
+  const out = new Map<string, YouTubeVideo | YouTubeError>();
+  if (key) {
+    try {
+      const found = await videosDetails(ids, key);
+      for (const id of ids) out.set(id, found.get(id) ?? new YouTubeError('Video not found or private.', 'not-found'));
+      return out;
+    } catch (e) {
+      if (!(e instanceof YouTubeError) || e.kind === 'network') throw e;
+      // bad key / quota: fall back to keyless metadata, and say why
+      toast(e.message);
+    }
+  }
+  for (const id of ids) {
+    try {
+      out.set(id, await oEmbed(id));
+    } catch (e) {
+      out.set(id, e instanceof YouTubeError ? e : new YouTubeError(String(e), 'network'));
+    }
+  }
+  return out;
+};
+
+/**
+ * Bring songs in from pasted YouTube links (videos and playlists). Songs land
+ * in My Library at once; audio features are then looked up one by one
+ * (MusicBrainz → AcousticBrainz) and the landscape updates as they arrive.
+ */
+export async function importFromYouTube(text: string): Promise<void> {
+  const parsed = parseYouTubeLinks(text);
+  const key = state.settings.youtubeApiKey.trim();
+  const items: ImportItem[] = [];
+  for (const u of parsed.unrecognised) items.push({ key: 'x:' + u, label: u, status: 'error', message: 'Not a YouTube link' });
+  let videoIds = [...parsed.videoIds];
+  for (const pl of parsed.playlistIds) {
+    if (!key) {
+      items.push({ key: 'pl:' + pl, label: 'Playlist ' + pl, status: 'error', message: 'Importing playlists needs your YouTube API key (Settings).' });
+      continue;
+    }
+    try {
+      const { title, ids } = await playlistVideoIds(pl, key);
+      items.push({ key: 'pl:' + pl, label: `Playlist “${title || pl}”`, status: 'done', message: `${ids.length} videos` });
+      for (const id of ids) if (!videoIds.includes(id)) videoIds.push(id);
+    } catch (e) {
+      items.push({ key: 'pl:' + pl, label: 'Playlist ' + pl, status: 'error', message: e instanceof Error ? e.message : String(e) });
+    }
+  }
+  const existing = new Set(state.userTracks.map((r) => r.video.videoId));
+  for (const id of videoIds) {
+    if (existing.has(id)) items.push({ key: 'v:' + id, label: state.userTracks.find((r) => r.video.videoId === id)!.title, status: 'done', message: 'Already here', trackId: trackIdForVideo(id) });
+  }
+  videoIds = videoIds.filter((id) => !existing.has(id));
+  for (const id of videoIds) items.push({ key: 'v:' + id, label: id, status: 'fetching' });
+  set({ imports: [...items, ...state.imports.filter((i) => !items.some((n) => n.key === i.key))] });
+  if (!videoIds.length) return;
+
+  let meta: Map<string, YouTubeVideo | YouTubeError>;
+  try {
+    meta = await videoMeta(videoIds);
+  } catch (e) {
+    for (const id of videoIds) setImport('v:' + id, { status: 'error', message: 'Could not reach YouTube.' });
+    return;
+  }
+  const added: UserTrackRecord[] = [];
+  for (const id of videoIds) {
+    const m = meta.get(id)!;
+    if (m instanceof YouTubeError) {
+      setImport('v:' + id, { status: 'error', message: m.message });
+      continue;
+    }
+    const { artist, title } = parseMusicTitle(m.rawTitle, m.channel);
+    const tid = trackIdForVideo(id);
+    added.push({ id: tid, video: m, artist, title, analysis: unanalysed(tid, 'Looking up audio analysis…'), addedAt: Date.now(), status: 'pending' });
+    setImport('v:' + id, { label: `${title} — ${artist}`, status: 'analysing', trackId: tid });
+  }
+  if (!added.length) return;
+  rebuildWith([...state.userTracks, ...added]);
+  // file them in My Library (references only)
+  const lib = [...state.library];
+  for (const r of added) if (!state.libraryIds.has(r.id)) lib.push(entryFor(state.index!, r.id));
+  saveLibrary(lib);
+  set(recomputeDerived({ library: lib, libraryIds: new Set(lib.map((e) => e.trackId)), lastAdded: { id: added[added.length - 1].id, at: performance.now() } }));
+  for (const r of added) await analyseRecord(r.id);
+}
+
+async function analyseRecord(id: TrackId) {
+  const r = state.userTracks.find((x) => x.id === id);
+  if (!r) return;
+  const analysis = await analyseSong(id, r.title, r.artist);
+  const now = state.userTracks.find((x) => x.id === id);
+  if (!now) return; // removed meanwhile
+  rebuildWith(
+    state.userTracks.map((x) => (x.id === id ? { ...x, analysis, status: 'ready' as const } : x)),
+    [id],
+  );
+  const ok = analysis.source !== 'none';
+  setImport('v:' + r.video.videoId, {
+    status: ok ? 'done' : 'unanalysed',
+    message: ok ? 'Colour from AcousticBrainz measurements' : analysis.provenance?.kind === 'none' ? analysis.provenance.reason : 'Not analysed',
+  });
+}
+
+/** Try the analysis again (e.g. after a network error, or after editing the title). */
+export async function retryAnalysis(id: TrackId, edit?: { title: string; artist: string }) {
+  const r = state.userTracks.find((x) => x.id === id);
+  if (!r) return;
+  if (edit) rebuildWith(state.userTracks.map((x) => (x.id === id ? { ...x, title: edit.title.trim() || x.title, artist: edit.artist.trim() || x.artist } : x)));
+  set({ imports: [{ key: 'v:' + r.video.videoId, label: `${edit?.title ?? r.title} — ${edit?.artist ?? r.artist}`, status: 'analysing', trackId: id }, ...state.imports.filter((i) => i.key !== 'v:' + r.video.videoId)] });
+  await analyseRecord(id);
+}
+
+/** Forget a YouTube song completely (library, playlists, likes, stored metadata). */
+export function removeUserTrack(id: TrackId) {
+  if (!state.userTracks.some((r) => r.id === id)) return;
+  if (state.player.trackId === id) set({ player: { ...state.player, trackId: null, playing: false, position: 0, queue: [], base: [], index: 0 } });
+  const library = state.library.filter((e) => e.trackId !== id);
+  saveLibrary(library);
+  const playlists = state.playlists.map((p) => (p.trackIds.includes(id) ? { ...p, trackIds: p.trackIds.filter((t) => t !== id), updatedAt: Date.now() } : p));
+  savePlaylists(playlists);
+  const likes = new Set(state.likes);
+  likes.delete(id);
+  saveLikes([...likes]);
+  set({ library, playlists, likes, inspectId: state.inspectId === id ? null : state.inspectId, selectedId: state.selectedId === id ? null : state.selectedId });
+  rebuildWith(state.userTracks.filter((r) => r.id !== id));
+}
+
+/**
+ * On start: finish interrupted analyses, and refresh YouTube metadata older
+ * than 30 days (or delete it, if the video is gone) — a YouTube API policy.
+ */
+async function maintainUserTracks() {
+  const stale = staleRecords(state.userTracks, METADATA_MAX_AGE_MS);
+  if (stale.length) {
+    try {
+      const meta = await videoMeta(stale.map((r) => r.video.videoId));
+      let tracks = state.userTracks;
+      const gone: TrackId[] = [];
+      for (const r of stale) {
+        const m = meta.get(r.video.videoId);
+        if (m instanceof YouTubeError) {
+          if (m.kind === 'not-found' || m.kind === 'unavailable') gone.push(r.id);
+        } else if (m) tracks = tracks.map((x) => (x.id === r.id ? { ...x, video: { ...m, madeForKids: m.madeForKids ?? x.video.madeForKids } } : x));
+      }
+      rebuildWith(tracks);
+      for (const id of gone) removeUserTrack(id);
+      if (gone.length) toast(`${gone.length} YouTube ${gone.length === 1 ? 'video is' : 'videos are'} no longer available and ${gone.length === 1 ? 'was' : 'were'} removed`);
+    } catch {
+      /* offline: try again next start */
+    }
+  }
+  for (const r of state.userTracks.filter((x) => x.status === 'pending')) await analyseRecord(r.id);
+}
+
+/** Update the stored YouTube metadata of a track (duration, Made-for-Kids). */
+export function updateVideoMeta(id: TrackId, patch: Partial<YouTubeVideo>) {
+  const r = state.userTracks.find((x) => x.id === id);
+  if (!r) return;
+  const tracks = state.userTracks.map((x) => (x.id === id ? { ...x, video: { ...x.video, ...patch } } : x));
+  saveUserTracks(tracks);
+  const t = state.index?.get(id)?.track;
+  if (t && patch.durationSec) t.durationSec = patch.durationSec; // display only; no re-layout needed
+  set({ userTracks: tracks });
+}
+
+// ── reports from the YouTube player (ui/YouTubeHost) ───────────────────────
+
+export function ytReport(r: { position?: number; duration?: number; playing?: boolean; ended?: boolean; error?: string }) {
+  const p = state.player;
+  if (!p.trackId) return;
+  if (r.duration && p.trackId) {
+    const t = state.index?.get(p.trackId)?.track;
+    if (t && Math.abs(t.durationSec - r.duration) > 1) updateVideoMeta(p.trackId, { durationSec: Math.round(r.duration) });
+  }
+  if (r.ended) {
+    advance(true);
+    return;
+  }
+  if (r.error) {
+    set({ player: { ...state.player, playing: false, notice: r.error } });
+    return;
+  }
+  const patch: Partial<PlayerState> = {};
+  if (r.position !== undefined && Math.abs(r.position - p.position) > 0.05) patch.position = r.position;
+  if (r.playing !== undefined && r.playing !== p.playing) patch.playing = r.playing;
+  if (Object.keys(patch).length) set({ player: { ...state.player, ...patch } });
 }
 
 function entryFor(index: CatalogIndex, id: TrackId, addedAt = Date.now()): LibraryEntry {
@@ -291,7 +550,7 @@ export function fitView() {
 }
 
 export function openSearch(open: boolean, scope?: SearchScope) {
-  set({ search: { ...state.search, open, scope: scope ?? state.search.scope }, moodOpen: false, settingsOpen: false });
+  set({ search: { ...state.search, open, scope: scope ?? state.search.scope }, moodOpen: false, settingsOpen: false, ...(open ? { addMusicOpen: false } : {}) });
 }
 
 export function setSearch(patch: Partial<AppState['search']>) {
@@ -299,13 +558,21 @@ export function setSearch(patch: Partial<AppState['search']>) {
 }
 
 export function setPanel(panel: 'mood' | 'settings' | null) {
-  set({ moodOpen: panel === 'mood', settingsOpen: panel === 'settings', search: { ...state.search, open: false } });
+  set({ moodOpen: panel === 'mood', settingsOpen: panel === 'settings', search: { ...state.search, open: false }, ...(panel ? { addMusicOpen: false } : {}) });
 }
+
+const NEEDS_KEY = 'Add your YouTube API key in Settings to play YouTube songs';
 
 export function updateSettings(patch: Partial<Settings>) {
   const settings = { ...state.settings, ...patch };
   saveSettings(settings);
-  set(recomputeDerived({ settings }));
+  const p = state.player;
+  // a key added (or removed) changes whether the current YouTube song can play
+  const yt = !!p.trackId && isYouTubeTrack(state.index?.get(p.trackId)?.track);
+  const hasKey = !!settings.youtubeApiKey.trim();
+  const player =
+    yt && hasKey && p.notice === NEEDS_KEY ? { ...p, notice: null } : yt && !hasKey && !p.notice ? { ...p, playing: false, notice: NEEDS_KEY } : p;
+  set(recomputeDerived({ settings, player }));
 }
 
 export function dismissToast() {
@@ -330,6 +597,7 @@ function ensureTicker() {
     const p = state.player;
     const v = p.trackId ? state.index?.get(p.trackId) : undefined;
     if (!v || !p.playing) return;
+    if (isYouTubeTrack(v.track)) return; // the real player reports its own position
     const position = p.position + dt;
     if (position >= v.track.durationSec) advance(true);
     else set({ player: { ...p, position } });
@@ -392,7 +660,9 @@ const isPlayable = (id: TrackId) => !!state.index?.get(id)?.track.providers.some
 /** Load the entry at `index` of the current play order. */
 function loadAt(q: QueueState, index: number, autoplay: boolean, extra: Partial<PlayerState> = {}) {
   const id = q.order[index];
-  const playable = isPlayable(id);
+  const yt = isYouTubeTrack(state.index?.get(id)?.track);
+  const needsKey = yt && !state.settings.youtubeApiKey.trim();
+  const playable = isPlayable(id) && !needsKey;
   set({
     player: {
       ...state.player,
@@ -405,7 +675,7 @@ function loadAt(q: QueueState, index: number, autoplay: boolean, extra: Partial<
       repeat: q.repeat,
       playing: autoplay && playable,
       position: 0,
-      notice: playable ? null : 'Preview unavailable from this provider',
+      notice: needsKey ? NEEDS_KEY : playable ? null : 'Preview unavailable from this provider',
     },
     plays: state.plays + (autoplay && playable ? 1 : 0),
   });
@@ -448,6 +718,10 @@ export function playQueue(ids: TrackId[], label: string, opts: { shuffle?: boole
 export function togglePlay() {
   const p = state.player;
   if (!p.trackId || !isPlayable(p.trackId)) return;
+  if (isYouTubeTrack(state.index?.get(p.trackId)?.track) && !state.settings.youtubeApiKey.trim()) {
+    set({ player: { ...p, playing: false, notice: NEEDS_KEY } });
+    return;
+  }
   set({ player: { ...p, playing: !p.playing } });
   ensureTicker();
 }
@@ -456,7 +730,7 @@ export function seek(fraction: number) {
   const p = state.player;
   const v = p.trackId ? state.index?.get(p.trackId) : undefined;
   if (!v) return;
-  set({ player: { ...p, position: Math.max(0, Math.min(1, fraction)) * v.track.durationSec } });
+  set({ player: { ...p, position: Math.max(0, Math.min(1, fraction)) * v.track.durationSec, seekNonce: p.seekNonce + 1 } });
 }
 
 function advance(auto: boolean) {
@@ -688,7 +962,7 @@ export function likedPlaylist(): Playlist {
 }
 
 export function setPlaylistsOpen(open: boolean, playlistId: string | null = null) {
-  set({ playlistsOpen: open, openPlaylistId: open ? playlistId : null, moodOpen: false, settingsOpen: false, search: { ...state.search, open: false } });
+  set({ playlistsOpen: open, openPlaylistId: open ? playlistId : null, moodOpen: false, settingsOpen: false, search: { ...state.search, open: false }, ...(open ? { addMusicOpen: false } : {}) });
 }
 
 export function openPlaylist(playlistId: string | null) {

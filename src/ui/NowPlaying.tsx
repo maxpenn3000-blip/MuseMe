@@ -24,6 +24,8 @@ import {
   useStore,
 } from '../state/store';
 import { artworkCss, formatDuration } from './artwork';
+import { isYouTubeTrack } from '../services/userTracks';
+import { YouTubeBadge } from './YouTubeBadge';
 import {
   ChevronDownIcon,
   HeartIcon,
@@ -40,8 +42,8 @@ import {
   TargetIcon,
 } from './icons';
 
-async function shareTrack(title: string, artist: string) {
-  const text = `${title} — ${artist} (from the simulated catalog in Sonic Landscape; no streaming link exists yet)`;
+async function shareTrack(title: string, artist: string, url?: string) {
+  const text = url ? `${title} — ${artist} ${url}` : `${title} — ${artist} (from the simulated catalog in Sonic Landscape; no streaming link exists yet)`;
   try {
     if (navigator.share) {
       await navigator.share({ title: `${title} — ${artist}`, text });
@@ -121,7 +123,8 @@ export function NowPlaying() {
     `radial-gradient(110% 80% at 50% 110%, ${linearToCss(n2 ?? c, 0.55)}, transparent 70%)`,
     `linear-gradient(180deg, ${linearToCss(mixRgb(c, [0.01, 0.01, 0.02], 0.6), 0.88)}, rgba(7, 6, 11, 0.94))`,
   ].join(', ');
-  const dur = v.track.durationSec;
+  const yt = isYouTubeTrack(v.track);
+  const dur = Math.max(1, v.track.durationSec || 0);
   const qn = upNext({ base: p.base, order: p.queue, index: p.index, shuffle: p.shuffle, repeat: p.repeat }, 5);
   const playable = !p.notice;
   const close = () => setNowPlaying(false);
@@ -160,7 +163,11 @@ export function NowPlaying() {
 
       <div className="np-main">
         <div className="np-art-wrap">
-          <span className={'np-art' + (p.playing ? ' playing' : '')} style={{ background: artworkCss(v) }} />
+          {yt && p.notice === null ? (
+            <div className="np-art yt-slot playing" data-yt-slot="np" />
+          ) : (
+            <span className={'np-art' + (p.playing ? ' playing' : '')} style={{ background: artworkCss(v) }} />
+          )}
         </div>
 
         <div className="np-panel">
@@ -178,7 +185,7 @@ export function NowPlaying() {
           </div>
 
           <p className="np-sim" role="note">
-            {p.notice ? p.notice : 'Simulated playback — progress is a timer, no audio is streaming'}
+            {p.notice ? p.notice : yt ? <>Playing from <YouTubeBadge /> in its own player. Colours come from estimated features, not this audio.</> : 'Simulated playback — progress is a timer, no audio is streaming'}
           </p>
 
           <div className="np-progress">
@@ -226,7 +233,7 @@ export function NowPlaying() {
             <button className="np-action" onClick={() => requestAddToPlaylist([v.track.id])}>
               <PlaylistAddIcon /> <span>Add to playlist</span>
             </button>
-            <button className="np-action" onClick={() => shareTrack(v.track.title, v.artistName)}>
+            <button className="np-action" onClick={() => shareTrack(v.track.title, v.artistName, yt ? v.track.providers[0].url : undefined)}>
               <ShareIcon /> <span>Share</span>
             </button>
             <button className="np-action" onClick={() => inspect(v.track.id)}>
@@ -260,7 +267,9 @@ export function NowPlaying() {
             onPick={(id) => loadTrack(id, { autoplay: true })}
           />
         </div>
-        <p className="provenance">Simulated catalog and playback. No real music provider is connected.</p>
+        <p className="provenance">
+          {yt ? 'Audio and video are streamed by YouTube in its own player. Nothing is downloaded or stored.' : 'Simulated catalog and playback. No real music provider is connected.'}
+        </p>
       </div>
     </section>
   );

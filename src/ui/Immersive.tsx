@@ -5,6 +5,7 @@
  */
 import { useEffect, useRef, useState } from 'react';
 import { getState, next, prev, setImmersive, togglePlay, useStore } from '../state/store';
+import { isYouTubeTrack } from '../services/userTracks';
 import { ChevronDownIcon, NextIcon, PauseIcon, PlayIcon, PrevIcon } from './icons';
 
 export function Immersive() {
@@ -58,10 +59,15 @@ export function Immersive() {
       <button className="icon-btn imm-exit" onClick={() => setImmersive(false)} aria-label="Leave immersive view">
         <ChevronDownIcon />
       </button>
+      {isYouTubeTrack(v.track) && !p.notice && <div className="imm-yt-slot" data-yt-slot="imm" />}
       <div className="imm-meta">
         <div className="imm-title">{v.displayTitle}</div>
         <div className="imm-artist">{v.artistName}</div>
-        <div className="imm-note">Simulated playback · visuals follow a simulated feature timeline, not audio</div>
+        <div className="imm-note">
+          {isYouTubeTrack(v.track)
+            ? 'YouTube playback · visuals follow estimated features of this song, not its live audio'
+            : 'Simulated playback · visuals follow a simulated feature timeline, not audio'}
+        </div>
       </div>
       <div className="imm-controls">
         <button className="icon-btn" onClick={prev} aria-label="Previous">

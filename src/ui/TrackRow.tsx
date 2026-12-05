@@ -1,6 +1,7 @@
 import type { TrackId } from '../data/types';
 import { addToLibrary, removeFromLibrary, requestAddToPlaylist, useStore } from '../state/store';
 import { artworkCss, formatDuration } from './artwork';
+import { YouTubeBadge } from './YouTubeBadge';
 import { CheckIcon, PlaylistAddIcon, PlusIcon } from './icons';
 
 const VERSION_NAMES: Record<string, string> = {
@@ -52,13 +53,27 @@ export function TrackRow({
             {v.artistName} · {v.albumTitle}
           </span>
           <span className="tr-meta">
-            <span>{formatDuration(v.track.durationSec)}</span>
+            <span>{v.track.durationSec ? formatDuration(v.track.durationSec) : '–:––'}</span>
             <span className="dot-sep">·</span>
-            <span className="sim-tag" title="Simulated catalog data — not a real music provider">Simulated</span>
-            <span className="dot-sep">·</span>
-            <span className={preview.playback === 'none' ? 'unavail' : ''}>
-              {preview.playback === 'none' ? 'No preview' : 'Sim. preview'}
-            </span>
+            {preview.provider === 'youtube' ? (
+              <>
+                <YouTubeBadge />
+                {v.analysis.source === 'none' && (
+                  <>
+                    <span className="dot-sep">·</span>
+                    <span className="unavail" title="No audio analysis was found for this song, so it is shown grey">Not analysed</span>
+                  </>
+                )}
+              </>
+            ) : (
+              <>
+                <span className="sim-tag" title="Simulated catalog data — not a real music provider">Simulated</span>
+                <span className="dot-sep">·</span>
+                <span className={preview.playback === 'none' ? 'unavail' : ''}>
+                  {preview.playback === 'none' ? 'No preview' : 'Sim. preview'}
+                </span>
+              </>
+            )}
             {note && (
               <>
                 <span className="dot-sep">·</span>

@@ -58,6 +58,12 @@ export interface ResidualFeatures {
 
 export interface MusicalFeatures {
   affect: AffectEstimate;
+  /**
+   * How much the affect estimate can be trusted, 0..1. 1 for the simulated
+   * catalog (its values are the "truth" of that fiction); lower for real
+   * sources; 0 when nothing was analysed.
+   */
+  confidence: number;
   acoustic: AcousticFeatures;
   residual: ResidualFeatures;
 }
@@ -75,6 +81,7 @@ export const tempoNorm = (bpm: number) => clamp01((bpm - 50) / 150);
 export const AROUSAL_WEIGHTS = { energy: 0.55, tempo: 0.2, roughness: 0.15, rhythm: 0.1 } as const;
 
 export function estimateAffect(a: AudioAnalysis): AffectEstimate {
+  if (a.affect) return { valence: clamp01(a.affect.valence), arousal: clamp01(a.affect.arousal) };
   const w = AROUSAL_WEIGHTS;
   const arousal = clamp01(w.energy * a.energy + w.tempo * tempoNorm(a.bpm) + w.roughness * a.timbre.roughness + w.rhythm * a.danceability);
   // Valence: the analysis already carries a perceived-valence estimate.
@@ -248,13 +255,16 @@ export const FROZEN_FEATURE_MODEL: FeatureModel = {
 export function extractFeatures(a: AudioAnalysis, model: FeatureModel = FROZEN_FEATURE_MODEL): MusicalFeatures {
   const affect = estimateAffect(a);
   const acoustic = extractAcoustic(a);
+  const confidence = a.source === 'none' ? 0 : a.affect ? Math.min(1, Math.max(0, (a.affect.valenceConfidence + a.affect.arousalConfidence) / 2)) : 1;
   return {
     affect,
+    confidence,
     acoustic,
     residual: {
       brightness: residualZ(model.brightness, affect, acoustic.brightnessBark),
       percussive: residualZ(model.percussive, affect, acoustic.percussive),
-      tension: residualZ(model.tension, affect, acoustic.tension),
+      // no chord data (e.g. AcousticBrainz) → no tension information, not "zero tension"
+      tension: a.chordProgression ? residualZ(model.tension, affect, acoustic.tension) : 0,
     },
   };
 }

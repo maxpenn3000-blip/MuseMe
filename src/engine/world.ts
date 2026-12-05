@@ -6,7 +6,7 @@
 import type { AudioAnalysis, Catalog, Fingerprint, Point, Track, TrackId } from '../data/types';
 import { PITCH_CLASSES } from '../data/types';
 import { computeFingerprint } from './fingerprint';
-import { nearestNeighborhood, type Neighborhood } from './neighborhoods';
+import { nearestNeighborhood, UNANALYSED_HARBOUR, type Neighborhood } from './neighborhoods';
 import { RelationshipGraph } from './relationships';
 import { projectAnalysis, SpatialIndex } from './spatial';
 
@@ -56,7 +56,7 @@ export class CatalogIndex {
     const track = this.catalog.tracks.get(id)!;
     const analysis = this.catalog.analyses.get(id)!;
     const fingerprint = computeFingerprint(analysis);
-    const p = this.spatial.place(id, projectAnalysis(analysis));
+    const p = this.spatial.place(id, analysis.source === 'none' ? UNANALYSED_HARBOUR.anchor : projectAnalysis(analysis));
     const artistName = track.artistIds.map((a) => this.catalog.artists.get(a)?.name ?? 'Unknown artist').join(', ');
     const albumTitle = this.catalog.albums.get(track.albumId)?.title ?? '';
     const vLabel = track.version.label ?? '';

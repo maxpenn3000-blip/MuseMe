@@ -62,6 +62,11 @@ export const COLOR_MODEL = {
     basis: 'heuristic',
     note: 'Unexplained harmonic tension pulls the hue slightly toward the tense (red) corner. Untested.',
   } as Param<{ towardHue: number; perZ: number; max: number }>,
+  uncertainty: {
+    value: { min: 0.5 },
+    basis: 'heuristic',
+    note: 'Less certain emotion estimates are shown less saturated (chroma × 0.5–1 by confidence); unanalysed songs are neutral grey. Communicates uncertainty instead of a confident wrong colour.',
+  } as Param<{ min: number }>,
 } as const;
 
 export type ColorModelVariant = 'affect' | 'affect+acoustic';
@@ -154,7 +159,9 @@ export function colorIdentity(f: MusicalFeatures, variant: ColorModelVariant = '
   const hc = M.hueConfidence.value;
   const hueConfidence = hc.min + (1 - hc.min) * smoothstep(hc.from, hc.to, hv.strength);
   const rel = clamp((cv.base + cv.arousal * a + cv.valence * v) * hueConfidence * c.chromaScale, 0.1, 0.95);
-  const C = rel * maxChroma(L, h);
+  const um = M.uncertainty.value.min;
+  const certainty = f.confidence <= 0 ? 0 : um + (1 - um) * clamp(f.confidence, 0, 1);
+  const C = rel * certainty * maxChroma(L, h);
   const lch = { L, C, h };
   return { lch, rgb: gamutMapOklch(lch) };
 }

@@ -9,6 +9,9 @@ continuous, zoomable landscape. You explore music by moving through it.
 - **My Mood** — a lens that highlights matching regions without moving anything.
 - **Search** connects the worlds.
 - **Playlists** organise your library (Phase 1.5), and **Now Playing** expands from the mini-player.
+- **Real music from YouTube** — paste links or search (**+** in the top bar). Songs play in
+  YouTube's own player, and their colour comes from real AcousticBrainz measurements when a
+  match exists. See [docs/YOUTUBE.md](docs/YOUTUBE.md).
 - **Colour is grounded in music–emotion research**: perceived valence and arousal drive
   colour first, and sound refines it. See [docs/RESEARCH.md](docs/RESEARCH.md). *Immerse*
   (in Now Playing) turns the same landscape into a full-screen visualizer.
@@ -72,7 +75,9 @@ moods (`late night`), characteristics (`dark`, `fast`, `instrumental`), tempo
 
 | Area | Status |
 | --- | --- |
-| Catalog: artists, titles, albums, artwork, popularity | **Simulated** (all fictional; 60 hand-authored + 110 generated tracks) |
+| Songs you add from YouTube | **Real** — played by YouTube's own player (needs your API key); metadata from YouTube |
+| Their audio features | **Real** AcousticBrainz measurements when found (data ends 2022); emotion is **estimated** from them with stated, low confidence; otherwise shown grey as "not analysed" |
+| Demo catalog: artists, titles, albums, artwork, popularity | **Simulated** (all fictional; 60 hand-authored + 110 generated tracks) |
 | Audio analysis (key, BPM, chords, energy, timbre…) | **Simulated** values, in the shape a real analysis pipeline would produce |
 | Playback | **Simulated** — a timer advances progress; **no audio plays**. Labelled in the player. Some tracks intentionally have “no preview”. |
 | Fingerprint → colour / texture / motion / position | Real engine (emotion-first OKLCH model, residualised acoustic refinements, gamut mapping). Its inputs are simulated; its weights are untested starting points — see docs/RESEARCH.md |
@@ -84,7 +89,9 @@ moods (`late night`), characteristics (`dark`, `fast`, `instrumental`), tempo
 | Share | Real system share sheet or clipboard where the browser allows; it shares song text only — there is no streaming link |
 | WebGL2 gradient renderer (+ Canvas2D fallback) | Real |
 | Time-of-day atmosphere | Real — local clock only, no permissions |
-| Apple Music / Spotify / YouTube, weather, screen time | **Not connected** (interfaces prepared; see architecture doc) |
+| Musi | **No direct import** — Musi has no export; share each song's YouTube link from Musi and paste it |
+| Background / lock-screen playback | **Not possible** — YouTube's rules require the player to be visible; playback pauses when hidden |
+| Apple Music / Spotify, weather, screen time | **Not connected** (interfaces prepared; see architecture doc) |
 
 See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the data model, rendering
 pipeline, milestone report and known limitations, and

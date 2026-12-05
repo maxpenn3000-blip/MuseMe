@@ -1,4 +1,7 @@
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
+import type { AudioAnalysis } from '../data/types';
+import { isYouTubeTrack } from '../services/userTracks';
+import { YouTubeBadge } from './YouTubeBadge';
 import { similarity } from '../engine/fingerprint';
 import { RELATION_LABEL } from '../engine/relationships';
 import {
@@ -8,6 +11,8 @@ import {
   inspect,
   loadTrack,
   removeFromLibrary,
+  removeUserTrack,
+  retryAnalysis,
   requestAddToPlaylist,
   toggleLike,
   useStore,
@@ -24,6 +29,64 @@ function Meter({ label, value }: { label: string; value: number }) {
       <span className="meter-track" role="meter" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(value * 100)} aria-label={label}>
         <span className="meter-fill" style={{ width: `${Math.round(value * 100)}%` }} />
       </span>
+    </div>
+  );
+}
+
+function Provenance({ id, a }: { id: string; a: AudioAnalysis }) {
+  const rec = useStore((s) => s.userTracks.find((r) => r.id === id));
+  const busy = useStore((s) => s.imports.some((i) => i.trackId === id && i.status === 'analysing'));
+  const [editing, setEditing] = useState(false);
+  const [title, setTitle] = useState(rec?.title ?? '');
+  const [artist, setArtist] = useState(rec?.artist ?? '');
+  if (!rec) return null;
+  const p = a.provenance;
+  const pct = (x: number) => `${Math.round(x * 100)}%`;
+  return (
+    <div className="section">
+      <h3>Where the colour comes from</h3>
+      {busy ? (
+        <p className="muted small">Looking up audio analysis…</p>
+      ) : p?.kind === 'acousticbrainz' ? (
+        <p className="small">
+          Matched on MusicBrainz as “{p.matched.title}” by {p.matched.artist} (match score {p.matched.score}). Features are the median of {p.recordingIds.length}{' '}
+          AcousticBrainz {p.recordingIds.length === 1 ? 'analysis' : 'analyses'} of that recording.
+          {a.affect && (
+            <>
+              {' '}Emotion estimate: arousal {pct(a.affect.arousal)} (confidence {pct(a.affect.arousalConfidence)}), valence {pct(a.affect.valence)} (confidence{' '}
+              {pct(a.affect.valenceConfidence)}). Lower confidence makes the colour greyer.
+            </>
+          )}
+        </p>
+      ) : (
+        <p className="small">
+          Not analysed: {p?.kind === 'none' ? p.reason.replace(/\.$/, '') : 'no analysis yet'}. It sits in “Not yet analysed”, coloured grey, rather than being given an invented colour.
+        </p>
+      )}
+      <p className="muted small">
+        YouTube title: “{rec.video.rawTitle}” · {rec.video.channel}. Read as “{rec.title}” by {rec.artist}.
+      </p>
+      {editing ? (
+        <form
+          className="edit-meta"
+          onSubmit={(e) => {
+            e.preventDefault();
+            setEditing(false);
+            void retryAnalysis(id, { title, artist });
+          }}
+        >
+          <input value={title} onChange={(e) => setTitle(e.target.value)} aria-label="Song title" placeholder="Song title" />
+          <input value={artist} onChange={(e) => setArtist(e.target.value)} aria-label="Artist" placeholder="Artist" />
+          <button className="pill-btn primary" type="submit">Save &amp; look up</button>
+          <button className="pill-btn" type="button" onClick={() => setEditing(false)}>Cancel</button>
+        </form>
+      ) : (
+        <div className="row-btns">
+          <button className="pill-btn" onClick={() => { setTitle(rec.title); setArtist(rec.artist); setEditing(true); }} disabled={busy}>Fix title / artist</button>
+          <button className="pill-btn" onClick={() => void retryAnalysis(id)} disabled={busy}>Look up again</button>
+          <button className="pill-btn danger" onClick={() => removeUserTrack(id)}>Remove song</button>
+        </div>
+      )}
     </div>
   );
 }
@@ -55,6 +118,8 @@ export function InspectSheet() {
   if (!data) return null;
   const { v, family, similar, moods } = data;
   const a = v.analysis;
+  const yt = isYouTubeTrack(v.track);
+  const unanalysed = a.source === 'none';
   const goTo = (x: string) => {
     focusTrack(x);
     inspect(x);
@@ -68,7 +133,8 @@ export function InspectSheet() {
           <h2>{v.track.title}</h2>
           <p>{v.artistName}</p>
           <p className="muted">
-            {v.albumTitle} · {v.track.releaseDate.slice(0, 4)} · {formatDuration(v.track.durationSec)}
+            {yt ? <YouTubeBadge href={v.track.providers[0].url} /> : <>{v.albumTitle} · {v.track.releaseDate.slice(0, 4)}</>}
+            {v.track.durationSec ? ` · ${formatDuration(v.track.durationSec)}` : ''}
           </p>
           {v.track.version.type !== 'original' && <span className="version-badge">{v.track.version.label ?? v.track.version.type}</span>}
         </div>
@@ -78,7 +144,7 @@ export function InspectSheet() {
       </div>
       <div className="inspect-actions">
         <button className="pill-btn primary" onClick={() => loadTrack(v.track.id, { autoplay: true })} disabled={v.track.providers[0].playback === 'none'}>
-          <PlayIcon width={16} height={16} /> {v.track.providers[0].playback === 'none' ? 'No preview' : 'Play (simulated)'}
+          <PlayIcon width={16} height={16} /> {v.track.providers[0].playback === 'none' ? 'No preview' : yt ? 'Play' : 'Play (simulated)'}
         </button>
         <button className={'pill-btn' + (owned ? ' on' : '')} onClick={() => (owned ? removeFromLibrary(v.track.id) : addToLibrary(v.track.id))}>
           {owned ? '✓ In My Library' : '+ Add to My Library'}
@@ -94,12 +160,13 @@ export function InspectSheet() {
         </button>
       </div>
       <div className="sheet-body">
-        <div className="section">
+        {yt && <Provenance id={v.track.id} a={a} />}
+        {!unanalysed && <div className="section">
           <h3>Musical fingerprint</h3>
           <div className="facts">
             <div><span>Key</span>{v.keyLabel}</div>
             <div><span>Tempo</span>{a.bpm} BPM</div>
-            <div><span>Chords</span>{a.chordProgression}</div>
+            {a.chordProgression && <div><span>Chords</span>{a.chordProgression}</div>}
             <div><span>Region</span>{v.hood.name}</div>
           </div>
           <div className="meters">
@@ -121,8 +188,10 @@ export function InspectSheet() {
             ))}
           </div>
           <p className="muted small">Strongest moods: {moods.map((m) => `${m.m.label} ${Math.round(m.s * 100)}%`).join(' · ')}</p>
-          <p className="provenance">Analysis source: {a.source === 'simulated' ? 'simulated (no audio was analysed)' : a.source}</p>
-        </div>
+          <p className="provenance">
+            Analysis source: {a.source === 'simulated' ? 'simulated (no audio was analysed)' : a.source === 'acousticbrainz' ? 'AcousticBrainz measurements; valence, danceability, warmth etc. are estimates derived from them' : a.source}
+          </p>
+        </div>}
 
         {family.length > 1 && (
           <div className="section">
@@ -151,7 +220,7 @@ export function InspectSheet() {
           </div>
         )}
 
-        <div className="section">
+        {!unanalysed && <div className="section">
           <h3>Sounds similar {getState().world === 'library' ? 'in My Library' : 'in Discover'}</h3>
           <ul className="family">
             {similar.map(({ x, s }) => {
@@ -171,9 +240,11 @@ export function InspectSheet() {
               );
             })}
           </ul>
-        </div>
+        </div>}
         <p className="provenance">
-          Provider: Simulated catalog · ref {v.track.providers[0].externalId} · playback is simulated (no audio).
+          {yt
+            ? `Provider: YouTube · video ${v.track.providers[0].externalId} · played in YouTube’s own player.`
+            : `Provider: Simulated catalog · ref ${v.track.providers[0].externalId} · playback is simulated (no audio).`}
         </p>
       </div>
     </section>
