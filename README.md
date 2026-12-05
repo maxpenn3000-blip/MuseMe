@@ -1,2 +1,98 @@
-# MuseMe
-Gradient music player 
+# MuseMe — Sonic Landscape (Phase 1.5)
+
+A music app where **the gradient is the interface**. Every track gets a musical
+fingerprint; fingerprints become colour, texture, motion and a stable place in a
+continuous, zoomable landscape. You explore music by moving through it.
+
+- **Discover** — the wider (simulated) music universe.
+- **My Library** — your personal universe; its gradient is generated only from what you add.
+- **My Mood** — a lens that highlights matching regions without moving anything.
+- **Search** connects the worlds.
+- **Playlists** organise your library (Phase 1.5), and **Now Playing** expands from the mini-player.
+- **Real music from YouTube** — paste links or search (**+** in the top bar). Songs play in
+  YouTube's own player, and their colour comes from real AcousticBrainz measurements when a
+  match exists. See [docs/YOUTUBE.md](docs/YOUTUBE.md).
+- **Colour is grounded in music–emotion research**: perceived valence and arousal drive
+  colour first, and sound refines it. See [docs/RESEARCH.md](docs/RESEARCH.md). *Immerse*
+  (in Now Playing) turns the same landscape into a full-screen visualizer.
+
+![Library, level 1](docs/screenshots/01-library-level1.png)
+
+## Run it
+
+```bash
+npm install
+npm run dev        # http://localhost:5173
+npm test           # engine unit tests (vitest)
+npm run e2e        # end-to-end checks + screenshots (needs `npm run dev` running)
+npm run build      # typecheck + production build into dist/
+```
+
+Useful URL flags: `?stress=1500` adds 1,500 extra simulated tracks (scale test);
+`?failCatalog` simulates a catalog load failure (error state).
+
+## How to use it
+
+| Gesture | Desktop | Touch |
+| --- | --- | --- |
+| Zoom | scroll wheel / trackpad pinch, `+` `−` buttons or keys | pinch |
+| Explore | drag, arrow keys | drag |
+| Select a song (updates the mini-player) | click | tap |
+| Inspect characteristics & relationships | hold (long press), **Details**, or `Enter` | long press |
+| Back to the whole landscape | `0` or ⤢ | pinch out |
+| Search | `/` or the search icon | search icon |
+
+Zoom levels: **1** one continuous gradient → **2** neighbourhood names, a few
+floating titles, smaller colour regions → **3** individual songs with artwork,
+lineage lines (remix / cover / sample) and dotted links to similar-sounding tracks.
+
+### Playlists & Now Playing (Phase 1.5)
+
+- **Playlists** (list icon in the top bar, My Library): create, rename, delete (with undo),
+  open, Play or Shuffle. Reorder with ↑/↓ buttons, drag and drop (desktop), or
+  `Alt+↑/↓`. Remove with ×. An open playlist draws its numbered path across the
+  landscape — the landscape itself never changes.
+- **Add to playlist** from search results (playlist icon on each row, or *Select songs*
+  for several at once), song details, and Now Playing. Songs already in the playlist
+  are skipped unless you choose *Add anyway*. Adding a Discover song to a playlist
+  also files it in My Library.
+- **Liked songs**: the ♥ in Now Playing / details; shown as the first playlist.
+- **Now Playing**: tap or click anywhere on the mini-player (or focus it and press
+  `Enter`). Large artwork, seek slider, previous / play-pause / next, shuffle,
+  repeat (off → all → one), add to playlist, like, share, details, up next, musical
+  family and similar songs. `Space` plays/pauses, `Esc` or ⌄ returns to the
+  landscape at exactly the position and zoom you left.
+- **Immerse** (Now Playing): the landscape fills the screen around the playing song and
+  moves with it (bounded, smoothed). `Esc` or ⌄ goes back. Settings → *Colour model*
+  compares the emotion-only vs emotion + sound models and the two blending methods.
+
+Search understands free text (typo tolerant), versions (`remix`, `cover`, `live`),
+moods (`late night`), characteristics (`dark`, `fast`, `instrumental`), tempo
+(`174 bpm`), keys (`a minor`), discovery (`trending`, `new`) and similarity
+(`like Study Rain`).
+
+## What is real and what is simulated
+
+| Area | Status |
+| --- | --- |
+| Songs you add from YouTube | **Real** — played by YouTube's own player (needs your API key); metadata from YouTube |
+| Their audio features | **Real** AcousticBrainz measurements when found (data ends 2022); emotion is **estimated** from them with stated, low confidence; otherwise shown grey as "not analysed" |
+| Demo catalog: artists, titles, albums, artwork, popularity | **Simulated** (all fictional; 60 hand-authored + 110 generated tracks) |
+| Audio analysis (key, BPM, chords, energy, timbre…) | **Simulated** values, in the shape a real analysis pipeline would produce |
+| Playback | **Simulated** — a timer advances progress; **no audio plays**. Labelled in the player. Some tracks intentionally have “no preview”. |
+| Fingerprint → colour / texture / motion / position | Real engine (emotion-first OKLCH model, residualised acoustic refinements, gamut mapping). Its inputs are simulated; its weights are untested starting points — see docs/RESEARCH.md |
+| Playback-driven visuals (waves, ripples, pulses) | Real smoothing and bounds; the feature timeline driving them is **simulated** from the analysis (no audio is analysed) |
+| Listener validation study | **Not run** — proposed design in docs/RESEARCH.md |
+| Search, mood scoring, recommendations, lineage graph | Real, running on the simulated data |
+| Library, playlists, track order and likes | Real — `localStorage` on this device, references only (no audio) |
+| Shuffle, repeat, queue / playlist advance | Real behaviour, driving the simulated playback timer |
+| Share | Real system share sheet or clipboard where the browser allows; it shares song text only — there is no streaming link |
+| WebGL2 gradient renderer (+ Canvas2D fallback) | Real |
+| Time-of-day atmosphere | Real — local clock only, no permissions |
+| Musi | **No direct import** — Musi has no export; share each song's YouTube link from Musi and paste it |
+| Background / lock-screen playback | **Not possible** — YouTube's rules require the player to be visible; playback pauses when hidden |
+| Apple Music / Spotify, weather, screen time | **Not connected** (interfaces prepared; see architecture doc) |
+
+See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the data model, rendering
+pipeline, milestone report and known limitations, and
+[docs/RESEARCH.md](docs/RESEARCH.md) for the research foundation of the colour engine.
