@@ -471,3 +471,13 @@ details.small summary { cursor: pointer; }
   .yt-host.docked { left: 50%; transform: translateX(-50%); width: 200px; }
   .imm-yt-slot { width: 240px; }
 }
+.yt-section h3 { display: flex; align-items: center; gap: 2px; }
+.yt-section h3 .yt-badge { font-size: 11px; letter-spacing: 0; text-transform: none; }
+.yt-results li { grid-template-columns: 1fr auto; }
+.yt-r-main { display: grid; grid-template-columns: 128px 1fr; gap: 12px; align-items: center; text-align: left; min-width: 0; padding: 0; border-radius: 10px; }
+.yt-r-main:hover .yt-r-title { text-decoration: underline; }
+.search-sheet .import-list { margin: 4px 0 12px; }
+@media (max-width: 640px) {
+  .yt-r-main { grid-template-columns: 124px 1fr; }
+  .yt-r-main img { width: 124px; height: 70px; } /* thumbnails that start playback: at least 120×70 */
+}

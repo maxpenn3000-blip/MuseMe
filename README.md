@@ -9,7 +9,7 @@ continuous, zoomable landscape. You explore music by moving through it.
 - **My Mood** — a lens that highlights matching regions without moving anything.
 - **Search** connects the worlds.
 - **Playlists** organise your library (Phase 1.5), and **Now Playing** expands from the mini-player.
-- **Real music from YouTube** — paste links or search (**+** in the top bar). Songs play in
+- **Real music from YouTube** — paste a link or search YouTube from the normal search bar. Songs play in
   YouTube's own player, and their colour comes from real AcousticBrainz measurements when a
   match exists. See [docs/YOUTUBE.md](docs/YOUTUBE.md).
 - **Colour is grounded in music–emotion research**: perceived valence and arousal drive

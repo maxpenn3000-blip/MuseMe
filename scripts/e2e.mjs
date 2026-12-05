@@ -538,13 +538,13 @@ for (const [name, device] of [
   await page.goto(BASE);
   await ready(page);
   const before = await page.evaluate(() => window.__sonic.libraryCount());
-  await page.getByRole('button', { name: 'Add music from YouTube' }).click();
-  check('YouTube: Add music sheet opens', await page.locator('.add-music-sheet').isVisible());
-  await page.getByLabel('YouTube links').fill(`https://youtu.be/${VIDS.adele}\nhttps://www.youtube.com/watch?v=${VIDS.unknown}\nhttps://www.youtube.com/playlist?list=PLabcdefghijkl\nnot-a-link`);
-  await page.getByRole('button', { name: 'Add to My Library' }).click();
+  await page.getByRole('button', { name: 'Search', exact: true }).click();
+  // links go straight into the normal search bar
+  await page.getByLabel('Search My Library').fill(`https://youtu.be/${VIDS.adele} https://www.youtube.com/watch?v=${VIDS.unknown} https://www.youtube.com/playlist?list=PLabcdefghijkl not-a-link`);
+  check('YouTube: a pasted link is taken by the search bar and cleared', (await page.getByLabel('Search My Library').inputValue()) === '');
   await page.waitForFunction(() => document.querySelectorAll('.import-list .imp-analysing, .import-list .imp-fetching').length === 0 && document.querySelectorAll('.import-list li').length >= 4, null, { timeout: 15000 });
   await settle(page, 600);
-  await shot(page, '40-add-music');
+  await shot(page, '40-search-paste-links');
   const statuses = await page.locator('.import-list li').evaluateAll((els) => els.map((e) => e.className + ': ' + e.textContent));
   check('YouTube: pasted links become songs (keyless)', statuses.some((t) => t.includes('imp-done') && t.includes('Someone Like You')), statuses.join(' | '));
   check('YouTube: playlist without key is explained, junk is rejected', statuses.some((t) => t.includes('imp-error') && t.includes('API key')) && statuses.some((t) => t.includes('Not a YouTube link')));
@@ -625,17 +625,22 @@ for (const [name, device] of [
   await shot(page, '43-youtube-docked-paused');
 
   // search (with key)
-  await page.getByRole('button', { name: 'Add music from YouTube' }).click();
-  await page.getByRole('tab', { name: 'Search YouTube' }).click();
-  await page.getByLabel('Search YouTube').fill('teardrop massive attack');
-  await page.locator('.add-music-sheet .search-field').getByRole('button', { name: 'Search' }).click();
+  await page.getByRole('button', { name: 'Search', exact: true }).click();
+  await page.getByLabel('Search My Library').fill(`https://youtu.be/${VIDS.adele}`);
+  await page.waitForFunction((id) => window.__sonic.player().trackId === 'yt:' + id && window.__sonic.player().playing, VIDS.adele, { timeout: 8000 }).catch(() => {});
+  pl = await page.evaluate(() => window.__sonic.player());
+  check('YouTube: pasting one link plays it right away', pl.trackId === 'yt:' + VIDS.adele && pl.playing, `${pl.trackId} playing=${pl.playing}`);
+  await page.locator('.yt-collapse').click().catch(() => {});
+  await page.getByRole('button', { name: 'Search', exact: true }).click().catch(() => {});
+  await page.getByLabel('Search My Library').fill('teardrop massive attack');
+  await page.getByLabel('Search My Library').press('Enter');
   await page.locator('.yt-results li').first().waitFor();
-  check('YouTube: search shows results with attribution', (await page.locator('.yt-results .yt-badge').count()) >= 1);
+  check('YouTube: the same search bar searches YouTube, with attribution', (await page.locator('.yt-section .yt-badge').count()) >= 1);
   await page.locator('.yt-results li').first().getByRole('button', { name: /Add/ }).click();
   await page.waitForFunction((id) => window.__sonic.track('yt:' + id)?.source === 'acousticbrainz', VIDS.search, { timeout: 10000 });
   check('YouTube: a searched song is added and analysed', true);
-  await shot(page, '44-youtube-search');
-  await page.getByRole('button', { name: 'Close add music' }).click();
+  await shot(page, '44-youtube-in-search');
+  await page.getByRole('button', { name: 'Close search' }).click();
 
   // provenance + persistence + removal
   await page.reload();

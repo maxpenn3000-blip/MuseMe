@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Landscape } from './render/Landscape';
-import { boot, openSearch, setPanel, startClock, inspect, useStore, getState, subscribe, setPlaylistsOpen, closeAddToPlaylist, setNowPlaying, setImmersive, setAddMusicOpen } from './state/store';
-import { AddMusicSheet } from './ui/AddMusic';
+import { boot, openSearch, setPanel, startClock, inspect, useStore, getState, subscribe, setPlaylistsOpen, closeAddToPlaylist, setNowPlaying, setImmersive } from './state/store';
 import { YouTubeHost } from './ui/YouTubeHost';
 import { NowPlaying } from './ui/NowPlaying';
 import { Immersive } from './ui/Immersive';
@@ -18,7 +17,7 @@ export function App() {
   const status = useStore((s) => s.status);
   const error = useStore((s) => s.error);
   const world = useStore((s) => s.world);
-  const sheetOpen = useStore((s) => s.search.open || s.settingsOpen || !!s.inspectId || s.playlistsOpen || s.addMusicOpen);
+  const sheetOpen = useStore((s) => s.search.open || s.settingsOpen || !!s.inspectId || s.playlistsOpen);
   const npOpen = useStore((s) => s.nowPlayingOpen);
   const immersive = useStore((s) => s.immersive);
 
@@ -56,7 +55,6 @@ export function App() {
         else if (s.nowPlayingOpen) setNowPlaying(false);
         else if (s.search.open) openSearch(false);
         else if (s.playlistsOpen) setPlaylistsOpen(false);
-        else if (s.addMusicOpen) setAddMusicOpen(false);
         else if (s.moodOpen || s.settingsOpen) setPanel(null);
       }
     };
@@ -88,7 +86,6 @@ export function App() {
       <InspectSheet />
       <SettingsPanel rendererKind={rendererKind} />
       <PlaylistsSheet />
-      <AddMusicSheet />
       <MiniPlayer />
       <NowPlaying />
       <Immersive />

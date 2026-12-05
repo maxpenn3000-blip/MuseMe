@@ -99,7 +99,6 @@ export interface AppState {
   userTracks: UserTrackRecord[];
   /** Progress of the current / last import, for the Add music sheet. */
   imports: ImportItem[];
-  addMusicOpen: boolean;
   /** Immersive visualizer: the landscape itself, around the playing track. */
   immersive: boolean;
   /** World to return to when the immersive view closes (if it switched). */
@@ -138,7 +137,6 @@ let state: AppState = {
   player: { trackId: null, playing: false, position: 0, queue: [], base: [], index: 0, shuffle: false, repeat: 'off', queueLabel: '', source: null, notice: null, seekNonce: 0 },
   userTracks: [],
   imports: [],
-  addMusicOpen: false,
   playlists: [],
   likes: new Set(loadLikes()),
   playlistsOpen: false,
@@ -261,9 +259,6 @@ function setImport(key: string, patch: Partial<ImportItem>) {
   set({ imports });
 }
 
-export function setAddMusicOpen(open: boolean) {
-  set({ addMusicOpen: open, moodOpen: false, settingsOpen: false, search: { ...state.search, open: false }, playlistsOpen: false, ...(open ? {} : { imports: state.imports.filter((i) => i.status === 'fetching' || i.status === 'analysing') }) });
-}
 
 const videoMeta = async (ids: string[]): Promise<Map<string, YouTubeVideo | YouTubeError>> => {
   const key = state.settings.youtubeApiKey.trim();
@@ -294,7 +289,7 @@ const videoMeta = async (ids: string[]): Promise<Map<string, YouTubeVideo | YouT
  * in My Library at once; audio features are then looked up one by one
  * (MusicBrainz → AcousticBrainz) and the landscape updates as they arrive.
  */
-export async function importFromYouTube(text: string): Promise<void> {
+export async function importFromYouTube(text: string, opts: { play?: boolean } = {}): Promise<void> {
   const parsed = parseYouTubeLinks(text);
   const key = state.settings.youtubeApiKey.trim();
   const items: ImportItem[] = [];
@@ -317,6 +312,7 @@ export async function importFromYouTube(text: string): Promise<void> {
   for (const id of videoIds) {
     if (existing.has(id)) items.push({ key: 'v:' + id, label: state.userTracks.find((r) => r.video.videoId === id)!.title, status: 'done', message: 'Already here', trackId: trackIdForVideo(id) });
   }
+  if (opts.play && videoIds.length && existing.has(videoIds[0])) loadTrack(trackIdForVideo(videoIds[0]), { autoplay: true });
   videoIds = videoIds.filter((id) => !existing.has(id));
   for (const id of videoIds) items.push({ key: 'v:' + id, label: id, status: 'fetching' });
   set({ imports: [...items, ...state.imports.filter((i) => !items.some((n) => n.key === i.key))] });
@@ -348,6 +344,8 @@ export async function importFromYouTube(text: string): Promise<void> {
   for (const r of added) if (!state.libraryIds.has(r.id)) lib.push(entryFor(state.index!, r.id));
   saveLibrary(lib);
   set(recomputeDerived({ library: lib, libraryIds: new Set(lib.map((e) => e.trackId)), lastAdded: { id: added[added.length - 1].id, at: performance.now() } }));
+  toast(added.length === 1 ? `Added “${added[0].title}”` : `Added ${added.length} songs`);
+  if (opts.play) loadTrack(added[0].id, { autoplay: true });
   for (const r of added) await analyseRecord(r.id);
 }
 
@@ -550,7 +548,13 @@ export function fitView() {
 }
 
 export function openSearch(open: boolean, scope?: SearchScope) {
-  set({ search: { ...state.search, open, scope: scope ?? state.search.scope }, moodOpen: false, settingsOpen: false, ...(open ? { addMusicOpen: false } : {}) });
+  set({
+    search: { ...state.search, open, scope: scope ?? state.search.scope },
+    moodOpen: false,
+    settingsOpen: false,
+    // finished imports drop out of the list once search closes
+    ...(open ? {} : { imports: state.imports.filter((i) => i.status === 'fetching' || i.status === 'analysing') }),
+  });
 }
 
 export function setSearch(patch: Partial<AppState['search']>) {
@@ -558,7 +562,7 @@ export function setSearch(patch: Partial<AppState['search']>) {
 }
 
 export function setPanel(panel: 'mood' | 'settings' | null) {
-  set({ moodOpen: panel === 'mood', settingsOpen: panel === 'settings', search: { ...state.search, open: false }, ...(panel ? { addMusicOpen: false } : {}) });
+  set({ moodOpen: panel === 'mood', settingsOpen: panel === 'settings', search: { ...state.search, open: false } });
 }
 
 const NEEDS_KEY = 'Add your YouTube API key in Settings to play YouTube songs';
@@ -962,7 +966,7 @@ export function likedPlaylist(): Playlist {
 }
 
 export function setPlaylistsOpen(open: boolean, playlistId: string | null = null) {
-  set({ playlistsOpen: open, openPlaylistId: open ? playlistId : null, moodOpen: false, settingsOpen: false, search: { ...state.search, open: false }, ...(open ? { addMusicOpen: false } : {}) });
+  set({ playlistsOpen: open, openPlaylistId: open ? playlistId : null, moodOpen: false, settingsOpen: false, search: { ...state.search, open: false } });
 }
 
 export function openPlaylist(playlistId: string | null) {
