@@ -5,7 +5,8 @@ export interface RenderPoint {
   id: TrackId;
   x: number;
   y: number;
-  color: [number, number, number]; // linear sRGB
+  color: [number, number, number]; // linear sRGB (Canvas2D fallback, overlays)
+  lab: [number, number, number]; // OKLab — what the WebGL field blends
   texture: number;
   motion: number;
   /** 0..1 animated fade (add/remove, world switch). */
@@ -41,6 +42,23 @@ export interface FieldUniforms {
   /** Time-of-day atmosphere. */
   tint: [number, number, number];
   exposure: number;
+  /** Chroma preservation k ∈ [0,1] for blending (0 = plain OKLab). */
+  chromaPreserve: number;
+  /** Playback expression around the playing track (bounded; see engine/expression.ts). */
+  play: {
+    /** World position of the playing track, or null when nothing is playing. */
+    at: { x: number; y: number } | null;
+    /** Radius of influence in world units. */
+    radius: number;
+    /** 0..1 overall strength (larger in the immersive view). */
+    amount: number;
+    lightness: number;
+    chroma: number;
+    hueDeg: number;
+    bass: number;
+    ripple: number;
+    pulse: number;
+  };
 }
 
 export interface FieldRenderer {

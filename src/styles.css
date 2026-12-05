@@ -398,3 +398,33 @@ h2, h3, p { margin: 0; }
   .app.sheet-open .mini-player { display: none; }
 }
 @media (max-width: 380px) { .np-action span { display: none; } }
+
+/* ───────── Immersive visualizer (the landscape itself, full screen) ───────── */
+.app.immersive .topbar,
+.app.immersive .lens-chips,
+.app.immersive .gesture-hint,
+.app.immersive .empty-state,
+.app.immersive .zoom-controls,
+.app.immersive .mini-player,
+.app.immersive .overlay-canvas,
+.app.immersive .label-layer,
+.app.immersive .hood-layer,
+.app.immersive .focus-card { opacity: 0; pointer-events: none; transition: opacity 0.6s; }
+.immersive-layer { position: fixed; inset: 0; z-index: 40; cursor: none; }
+.immersive-layer.chrome { cursor: default; }
+.immersive-layer > * { transition: opacity 0.6s; }
+.immersive-layer:not(.chrome) > * { opacity: 0; }
+.immersive-layer:not(.chrome) > *:focus-within, .immersive-layer:not(.chrome) > *:focus-visible { opacity: 1; }
+.imm-exit { position: absolute; top: calc(14px + var(--safe-top)); left: 14px; width: 48px; height: 48px; border-radius: 24px; background: var(--glass); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); }
+.imm-meta { position: absolute; left: 22px; bottom: calc(28px + var(--safe-bottom)); max-width: min(60vw, 520px); text-shadow: 0 1px 14px rgba(0, 0, 0, 0.55); pointer-events: none; }
+.imm-title { font-size: clamp(20px, 3.2vw, 30px); font-weight: 600; letter-spacing: -0.015em; }
+.imm-artist { color: var(--muted); margin-top: 2px; }
+.imm-note { color: rgba(255, 255, 255, 0.5); font-size: 11px; margin-top: 8px; letter-spacing: 0.02em; }
+.imm-controls { position: absolute; right: 18px; bottom: calc(22px + var(--safe-bottom)); display: flex; gap: 6px; align-items: center; padding: 6px; border-radius: 32px; background: var(--glass); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); }
+.imm-controls .icon-btn { width: 48px; height: 48px; border-radius: 24px; display: grid; place-items: center; }
+.imm-controls .imm-play { background: rgba(255, 255, 255, 0.92); color: #0b0a10; }
+@media (max-width: 560px) {
+  .imm-meta { left: 18px; right: 18px; max-width: none; bottom: calc(96px + var(--safe-bottom)); }
+  .imm-controls { left: 50%; right: auto; transform: translateX(-50%); }
+}
+.segmented + .segmented { margin-top: 8px; }

@@ -9,6 +9,9 @@ continuous, zoomable landscape. You explore music by moving through it.
 - **My Mood** — a lens that highlights matching regions without moving anything.
 - **Search** connects the worlds.
 - **Playlists** organise your library (Phase 1.5), and **Now Playing** expands from the mini-player.
+- **Colour is grounded in music–emotion research**: perceived valence and arousal drive
+  colour first, and sound refines it. See [docs/RESEARCH.md](docs/RESEARCH.md). *Immerse*
+  (in Now Playing) turns the same landscape into a full-screen visualizer.
 
 ![Library, level 1](docs/screenshots/01-library-level1.png)
 
@@ -56,6 +59,9 @@ lineage lines (remix / cover / sample) and dotted links to similar-sounding trac
   repeat (off → all → one), add to playlist, like, share, details, up next, musical
   family and similar songs. `Space` plays/pauses, `Esc` or ⌄ returns to the
   landscape at exactly the position and zoom you left.
+- **Immerse** (Now Playing): the landscape fills the screen around the playing song and
+  moves with it (bounded, smoothed). `Esc` or ⌄ goes back. Settings → *Colour model*
+  compares the emotion-only vs emotion + sound models and the two blending methods.
 
 Search understands free text (typo tolerant), versions (`remix`, `cover`, `live`),
 moods (`late night`), characteristics (`dark`, `fast`, `instrumental`), tempo
@@ -69,7 +75,9 @@ moods (`late night`), characteristics (`dark`, `fast`, `instrumental`), tempo
 | Catalog: artists, titles, albums, artwork, popularity | **Simulated** (all fictional; 60 hand-authored + 110 generated tracks) |
 | Audio analysis (key, BPM, chords, energy, timbre…) | **Simulated** values, in the shape a real analysis pipeline would produce |
 | Playback | **Simulated** — a timer advances progress; **no audio plays**. Labelled in the player. Some tracks intentionally have “no preview”. |
-| Fingerprint → colour / texture / motion / position | Real (deterministic engine) |
+| Fingerprint → colour / texture / motion / position | Real engine (emotion-first OKLCH model, residualised acoustic refinements, gamut mapping). Its inputs are simulated; its weights are untested starting points — see docs/RESEARCH.md |
+| Playback-driven visuals (waves, ripples, pulses) | Real smoothing and bounds; the feature timeline driving them is **simulated** from the analysis (no audio is analysed) |
+| Listener validation study | **Not run** — proposed design in docs/RESEARCH.md |
 | Search, mood scoring, recommendations, lineage graph | Real, running on the simulated data |
 | Library, playlists, track order and likes | Real — `localStorage` on this device, references only (no audio) |
 | Shuffle, repeat, queue / playlist advance | Real behaviour, driving the simulated playback timer |
@@ -79,4 +87,5 @@ moods (`late night`), characteristics (`dark`, `fast`, `instrumental`), tempo
 | Apple Music / Spotify / YouTube, weather, screen time | **Not connected** (interfaces prepared; see architecture doc) |
 
 See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the data model, rendering
-pipeline, milestone report and known limitations.
+pipeline, milestone report and known limitations, and
+[docs/RESEARCH.md](docs/RESEARCH.md) for the research foundation of the colour engine.

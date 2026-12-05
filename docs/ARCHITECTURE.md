@@ -1,4 +1,4 @@
-# Sonic Landscape — Phase 1 / 1.5 architecture & build report
+# Sonic Landscape — architecture & build report
 
 ## Starting point
 
@@ -34,6 +34,7 @@ scripts/e2e.mjs   Playwright end-to-end checks + screenshots
 | Recommendations | `engine/recommend.ts` | Computed, never auto-added |
 | Spatial coordinates | `SpatialIndex` | Stable; see below |
 | Mood & context | `engine/moods.ts`, `services/context.ts` | Lenses only — never move tracks |
+| Colour features | `MusicalFeatures` (`engine/features.ts`) | Affect estimates, acoustic features, residuals. Frozen model. |
 | Playlists | `Playlist` (`engine/playlists.ts`), key `sonic-landscape:playlists:v1` | Ordered track-id references; duplicates only when explicitly allowed |
 | Likes | `Set<TrackId>`, key `sonic-landscape:likes:v1` | Surfaced as the virtual “Liked songs” playlist |
 | Play queue | `QueueState` (`engine/queue.ts`) | Chosen order, play order (shuffled or not), position, repeat mode |
@@ -43,14 +44,16 @@ and declare their capabilities (search / playback level / analysis).
 
 ## Musical fingerprint → visual identity
 
-`engine/fingerprint.ts`. Colour is **not** a genre lookup. Hue is a weighted
-circular vote between valence (blue → violet → rose → amber), key position on
-the circle of fifths, airiness (cyan), acoustic warmth (amber-earth),
-aggression = roughness × energy × low valence (deep red), electronic
-danceability (magenta) and cold timbre (teal). Chroma follows energy; lightness
-follows spectral brightness and valence. Texture (shader grain) follows timbral
-roughness; motion (shader flow speed) follows tempo and energy. Colours are
-computed in OKLCH and gamut-mapped.
+Colour comes from the research-grounded engine described in
+[RESEARCH.md](RESEARCH.md). It works in four stages:
+
+- `engine/features.ts`: estimates perceived valence and arousal, and measures acoustic features (Bark brightness, percussive balance, harmonic tension). Each acoustic feature is residualised against affect with a frozen least-squares fit, so the same information is not counted twice.
+- `engine/colorModel.ts`: valence and arousal set lightness, hue (blue ↔ yellow) and chroma, with chroma as a share of the displayable maximum. Residual acoustics refine the colour within bounds. There is no key→hue or genre→hue mapping, and every parameter is tagged research-direction or heuristic.
+- `engine/expression.ts`: bounded playback modulation on two timescales.
+- `engine/color.ts`: OKLab/OKLCH, gamut mapping, hue-aware and chroma-preserving interpolation.
+
+Texture (shader grain) follows timbral roughness plus residual percussive
+balance. Motion (flow speed) follows the arousal estimate and tempo.
 
 ## Stable spatial layout
 
@@ -71,16 +74,21 @@ lineage graph draws a labelled line between them.
 
 `render/GradientRenderer.ts`:
 
-1. **Splat pass** (only when camera/points change): each track is an instanced
-   Gaussian splat, additively blended into two RGBA16F targets at ≤560 px:
-   `A = Σw·colour, Σw` and `B = Σw·discovery, Σw·highlight, Σw·texture, Σw·motion`.
-   Cost scales with covered area, not tracks × pixels.
-2. **Ambient pass**: the same splats with a much broader kernel into a tiny target,
-   so the gradient fills the screen edge to edge.
-3. **Resolve pass** (every frame): normalise, domain-warp with flow noise
-   (organic movement, faster where music is faster), mood lens (matching regions
-   brighten, others recede), discovery veil (pearlescent speckle), timbre grain,
-   time-of-day tint, vignette, sRGB.
+1. **Splat pass** (only when the camera or points change): each track is an instanced Gaussian influence field, blended additively into RGBA16F targets at up to 560 px.
+   - `A = Σw·OKLab, Σw`
+   - `B = Σw·discovery, Σw·highlight, Σw·texture, Σw·motion`
+   - `C = Σw·chroma`
+
+   Anchors whose kernel can't reach the view are culled on the CPU first. Cost scales with the area covered, not with tracks × pixels.
+2. **Ambient pass**: the same splats with a much broader kernel, into a tiny target, so the gradient fills the screen edge to edge. It is also blended in OKLab.
+3. **Resolve pass** (every frame):
+   - normalise the field, with chroma-preserving OKLab blending that fades out where hues cancel
+   - multi-scale fallback: where fine-field support is weak, colour and mood/discovery values come from the broad ambient field (removes the hard edges of normalised Gaussians far from any track)
+   - bounded two-octave simplex domain warp (faster where the music is more aroused)
+   - playback expression around the playing track
+   - in-shader gamut mapping
+   - mood lens, discovery veil, timbre grain, time-of-day tint, vignette
+   - sRGB output with triangular dither against banding
 
 Zooming shrinks the kernel (`sigma ∝ zoom^-0.75`), so the gradient progressively
 reveals smaller colour regions — while labels and artwork float on top
@@ -113,6 +121,15 @@ Reduced motion (system setting or in-app): no flow, no inertia, instant camera.
   camera; on close it restores it exactly (`Landscape.snapshotCamera/restoreCamera`).
   The landscape is `inert` while Now Playing is open.
 
+## Research colour engine & immersive view
+
+See [RESEARCH.md](RESEARCH.md) for the full mapping from research to code, every
+parameter's evidential basis, the proposed validation study and the limitations.
+The immersive view (`ui/Immersive.tsx`) is **not** a second renderer. It is the
+same landscape, centred on the playing track, with the chrome hidden and stronger
+(still bounded) playback expression. That way the home gradient and the
+visualizer always share one colour identity.
+
 ## Milestone report
 
 | Milestone | Status | Evidence |
@@ -124,10 +141,12 @@ Reduced motion (system setting or in-app): no flow, no inertia, instant camera.
 | 5 My Mood & discovery | Done | `07` (mood lens + path), `08` (overlay), `09` (Discover) |
 | 6 Mini-player & polish | Done | Player in all screenshots; mobile `20–22`; stress `30` |
 | 1.5 Playlists & Now Playing | Done | `13`–`16`, `23`, `24`; playlist/queue unit tests |
+| Research colour engine | Done (simulated inputs) | `17`, `18`; `research.test.ts` (23 tests) |
 
-`npm run e2e` runs 72 checks covering the Phase 1 and 1.5 definitions of done
-(screenshots in `docs/screenshots/`). `npm test` runs 32 unit tests (engine,
-playlists, persistence, queue navigation).
+`npm run e2e` runs 85 checks covering the Phase 1 and 1.5 definitions of done
+and the colour engine / immersive view (screenshots in `docs/screenshots/`).
+`npm test` runs 55 unit tests (engine, playlists, persistence, queue navigation,
+colour mathematics, feature residualisation, colour identity, playback expression).
 
 ## Known limitations (honest list)
 

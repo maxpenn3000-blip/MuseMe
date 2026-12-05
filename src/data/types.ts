@@ -110,6 +110,10 @@ export interface AudioAnalysis {
   };
   instrumentation: string[];
   chordProgression: string; // roman numerals, e.g. "i–VI–III–VII"
+  /** Measured spectral centroid in Hz (real analysis). Simulated data omits it. */
+  spectralCentroidHz?: number;
+  /** Measured percussive share of energy (HPSS), 0..1. Simulated data omits it. */
+  percussiveRatio?: number;
   /** Optional learned embedding (e.g. from an audio model). Not used in Phase 1. */
   embedding?: number[];
 }
@@ -119,8 +123,15 @@ export interface Fingerprint {
   trackId: TrackId;
   /** Normalised feature vector used for similarity & projection. */
   vector: number[];
-  /** Linear sRGB 0..1 primary colour. */
+  /** Linear sRGB 0..1 canonical colour (affect + residual acoustic model). */
   color: [number, number, number];
+  /** Same colour in OKLab (what the renderer blends). */
+  lab: [number, number, number];
+  /** Affect-only model variant, kept for side-by-side comparison. */
+  colorAffectOnly: [number, number, number];
+  labAffectOnly: [number, number, number];
+  /** Stage A output the colour was derived from. */
+  features: import('../engine/features').MusicalFeatures;
   /** 0..1 – surface grain derived from timbre roughness. */
   texture: number;
   /** 0..1 – movement speed derived from tempo & rhythmic energy. */

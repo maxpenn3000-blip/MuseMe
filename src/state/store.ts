@@ -20,6 +20,10 @@ export type DiscoveryDirection = 'balanced' | 'trending' | 'new';
 
 export interface Settings {
   timeAtmosphere: boolean;
+  /** Colour identity model (research comparison; see docs/RESEARCH.md). */
+  colorModel: 'affect+acoustic' | 'affect';
+  /** Gradient blending: chroma-preserving OKLab or plain OKLab. */
+  blend: 'chroma' | 'oklab';
   reducedMotion: 'system' | 'reduce' | 'full';
   discoveryDirection: DiscoveryDirection;
   dismissedSuggestions: string[];
@@ -75,10 +79,16 @@ export interface AppState {
   /** Non-null while the "Add to playlist" picker is open. */
   addToPlaylistIds: TrackId[] | null;
   nowPlayingOpen: boolean;
+  /** Immersive visualizer: the landscape itself, around the playing track. */
+  immersive: boolean;
+  /** World to return to when the immersive view closes (if it switched). */
+  immersiveReturnWorld: WorldId | null;
 }
 
 const DEFAULT_SETTINGS: Settings = {
   timeAtmosphere: true,
+  colorModel: 'affect+acoustic',
+  blend: 'chroma',
   reducedMotion: 'system',
   discoveryDirection: 'balanced',
   dismissedSuggestions: [],
@@ -110,6 +120,8 @@ let state: AppState = {
   openPlaylistId: null,
   addToPlaylistIds: null,
   nowPlayingOpen: false,
+  immersive: false,
+  immersiveReturnWorld: null,
   settings: loadSettings(DEFAULT_SETTINGS),
   phase: dayPhase(),
   toast: null,
@@ -506,6 +518,34 @@ export function setNowPlaying(open: boolean) {
   if (open === state.nowPlayingOpen) return;
   if (open && !state.player.trackId) return;
   set({ nowPlayingOpen: open, moodOpen: false, settingsOpen: false, search: { ...state.search, open: false } });
+}
+
+/**
+ * Immersive visualizer. Uses the same landscape renderer and colour
+ * identities as the home gradient — one musical identity, two views.
+ * Opened from Now Playing; closing it returns to Now Playing.
+ */
+export function setImmersive(on: boolean) {
+  if (on === state.immersive) return;
+  if (on) {
+    const id = state.player.trackId;
+    if (!id) return;
+    // the playing track must be part of the visible landscape
+    const needDiscover = state.world === 'library' && !state.libraryIds.has(id);
+    set({
+      immersive: true,
+      nowPlayingOpen: false,
+      immersiveReturnWorld: needDiscover ? 'library' : null,
+      ...(needDiscover ? { world: 'discover' as WorldId } : {}),
+      moodOpen: false,
+      settingsOpen: false,
+      inspectId: null,
+      search: { ...state.search, open: false },
+    });
+  } else {
+    const back = state.immersiveReturnWorld;
+    set({ immersive: false, immersiveReturnWorld: null, nowPlayingOpen: true, ...(back ? { world: back } : {}) });
+  }
 }
 
 // ── Likes ─────────────────────────────────────────────────────────────────

@@ -7,6 +7,7 @@
 import type { TrackId } from '../data/types';
 import { linearToCss, type RGB } from '../engine/color';
 import { similarity } from '../engine/fingerprint';
+import { ExpressionFollower, NEUTRAL_MODULATION, simulatedFrame, type Modulation } from '../engine/expression';
 import { groupNeighborhoods, type NeighborhoodInstance } from '../engine/neighborhoods';
 import { RELATION_LABEL } from '../engine/relationships';
 import { boundsOf } from '../engine/spatial';
@@ -95,6 +96,12 @@ export class Landscape {
   private focusCardId: TrackId | null = null;
   private meanColor: RGB = [0.1, 0.08, 0.12];
   private fps = { frames: 0, t: 0, value: 0 };
+  /** Playback expression (Stage C): smoothed, bounded modulation. */
+  private expr = new ExpressionFollower(0.5);
+  private exprTrack: TrackId | null = null;
+  private exprPos = 0;
+  private mod: Modulation = NEUTRAL_MODULATION;
+  private immersiveTrack: TrackId | null = null;
 
   constructor(private container: HTMLElement) {
     this.fieldCanvas = document.createElement('canvas');
@@ -281,11 +288,13 @@ export class Landscape {
       prev.world !== s.world ||
       prev.overlay !== s.overlay ||
       prev.recommendations !== s.recommendations ||
-      prev.moodScores !== s.moodScores;
+      prev.moodScores !== s.moodScores ||
+      prev.settings.colorModel !== s.settings.colorModel;
     if (structural) {
       const { ids } = this.visibleIdsFor(s);
       const visible = new Set(ids);
       const recs = new Set(s.world === 'library' && s.overlay ? s.recommendations.map((r) => r.id) : []);
+      const affectOnly = s.settings.colorModel === 'affect';
       for (const id of index.allIds) {
         let p = this.points.get(id);
         const v = index.get(id)!;
@@ -297,6 +306,7 @@ export class Landscape {
             x: c.x,
             y: c.y,
             color: v.fingerprint.color,
+            lab: v.fingerprint.lab,
             texture: v.fingerprint.texture,
             motion: v.fingerprint.motion,
             presence: 0,
@@ -310,6 +320,8 @@ export class Landscape {
           };
           this.points.set(id, p);
         }
+        p.color = affectOnly ? v.fingerprint.colorAffectOnly : v.fingerprint.color;
+        p.lab = affectOnly ? v.fingerprint.labAffectOnly : v.fingerprint.lab;
         p.presenceTarget = visible.has(id) ? 1 : 0;
         p.discoveryTarget = recs.has(id) ? 1 : 0;
         if (recs.has(id) && p.presence < 0.01) p.discovery = 1;
@@ -321,13 +333,20 @@ export class Landscape {
       // mean colour of the visible collection for the background atmosphere
       let r = 0, g = 0, b = 0, n = 0;
       for (const id of ids) {
-        const c = index.get(id)!.fingerprint.color;
+        const fp = index.get(id)!.fingerprint;
+        const c = affectOnly ? fp.colorAffectOnly : fp.color;
         r += c[0]; g += c[1]; b += c[2]; n++;
       }
       if (n) this.meanColor = [r / n, g / n, b / n];
       const hoodIds = s.world === 'library' ? [...s.libraryIds] : index.allIds;
       this.hoods = groupNeighborhoods(index.spatial.all(), hoodIds).filter((h) => h.members.length >= (s.world === 'discover' ? 3 : 1));
       this.moodPathIds = s.mood ? moodListeningPath() : [];
+    }
+    // immersive view: fly into the playing track (and follow it when it changes)
+    const immTrack = s.immersive ? s.player.trackId : null;
+    if (immTrack !== this.immersiveTrack) {
+      this.immersiveTrack = immTrack;
+      if (immTrack) this.flyInto(immTrack);
     }
     if (s.cameraCommand && s.cameraCommand.nonce !== this.lastCmdNonce) {
       this.lastCmdNonce = s.cameraCommand.nonce;
@@ -400,6 +419,8 @@ export class Landscape {
       splatsDirty = true;
     }
 
+    const play = this.updateExpression(s, dt, reduced);
+
     const arrival = s.lastAdded && t - s.lastAdded.at < 2200;
     const pulse = !reduced && !!s.selectedId;
     const needsResolve = splatsDirty || !reduced;
@@ -411,11 +432,73 @@ export class Landscape {
     const { ex, ey } = this.fitBounds();
     const base = Math.min(2.6, Math.max(1.25, 0.8 * Math.sqrt((ex * ey) / n)));
     const sigma = Math.max(0.4, base / Math.pow(Math.max(0.5, u), 0.75));
+    this.lastSigma = sigma;
     const atm = s.settings.timeAtmosphere ? atmosphere(s.phase) : { tint: [1, 1, 1] as [number, number, number], exposure: 1 };
-    this.renderer.render(this.active, this.cam, { sigma, moodActive: !!s.mood, meanColor: this.meanColor, time: this.time, animate: !reduced, tint: atm.tint, exposure: atm.exposure }, splatsDirty);
+    this.renderer.render(
+      this.active,
+      this.cam,
+      {
+        sigma,
+        moodActive: !!s.mood,
+        meanColor: this.meanColor,
+        time: this.time,
+        animate: !reduced,
+        tint: atm.tint,
+        exposure: atm.exposure,
+        // engineering parameter under test (docs/RESEARCH.md): 0.5 vs plain OKLab
+        chromaPreserve: s.settings.blend === 'chroma' ? 0.5 : 0,
+        play: { ...play, ...this.mod },
+      },
+      splatsDirty,
+    );
 
     if (splatsDirty || pulse || arrival) this.drawOverlay(s, u, t);
   };
+
+  // ── playback expression ──────────────────────────────────────────────────
+
+  /**
+   * Advance the two-timescale expression follower for the playing track and
+   * return where (and how strongly) the renderer should apply it. The
+   * feature timeline is simulated from the track's analysis — no audio.
+   */
+  private updateExpression(s: AppState, dt: number, reduced: boolean) {
+    const p = s.player;
+    const index = s.index!;
+    const id = p.trackId;
+    if (id !== this.exprTrack) {
+      this.exprTrack = id;
+      this.exprPos = p.position;
+      const fp = id ? index.get(id)?.fingerprint : null;
+      this.expr.reset(fp ? fp.features.affect.arousal * 0.6 + 0.2 : 0.5);
+    }
+    const v = id ? index.get(id) : null;
+    const point = id ? this.points.get(id) : null;
+    const visible = !!point && point.presence > 0.3;
+    // local clock between the store's coarse playback ticks
+    if (p.playing) this.exprPos += dt;
+    if (Math.abs(this.exprPos - p.position) > 0.6 || !p.playing) this.exprPos = p.position;
+    const frame = v && p.playing && !reduced ? simulatedFrame(v.analysis, v.fingerprint.features, this.exprPos) : null;
+    this.mod = this.expr.update(frame, dt);
+    const at = visible && point ? { x: point.x, y: point.y } : null;
+    const immersive = s.immersive;
+    return { at, radius: (immersive ? 9 : 4.5) * Math.max(1, (this.lastSigma || 1) * 0.8), amount: reduced ? 0 : immersive ? 1 : 0.55 };
+  }
+
+  private lastSigma = 1;
+
+  /** Immersive view: centre the playing track and zoom into its region. */
+  private flyInto(id: TrackId) {
+    const c = getState().index?.coords(id);
+    if (!c) return;
+    const scale = this.clampScale((Math.min(this.w, this.h) / 20) * 2.2);
+    this.animateTo({ x: c.x, y: c.y, scale });
+  }
+
+  /** Current modulation (diagnostics / tests). */
+  get modulation(): Modulation {
+    return this.mod;
+  }
 
   // ── overlay: dots, lines, rings, labels ─────────────────────────────────
 
@@ -1031,6 +1114,8 @@ export class Landscape {
       renderer: () => this.renderer.kind,
       fps: () => this.fps.value,
       activePoints: () => this.active.length,
+      drawnAnchors: () => (this.renderer as { drawn?: number }).drawn ?? null,
+      modulation: () => ({ ...this.mod }),
       zoomTo: (u: number, id?: TrackId) => {
         const c = id ? getState().index?.coords(id) : null;
         const scale = (Math.min(this.w, this.h) / 20) * u;

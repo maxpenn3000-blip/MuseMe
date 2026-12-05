@@ -148,3 +148,10 @@ export const GripIcon = (p: SVGProps<SVGSVGElement>) => (
     <path d="M9 7h.01M15 7h.01M9 12h.01M15 12h.01M9 17h.01M15 17h.01" strokeWidth="2.6" />
   </svg>
 );
+export const ImmerseIcon = (p: SVGProps<SVGSVGElement>) => (
+  <svg {...base(p)}>
+    <path d="M3 12c2.5-4 5.5-4 9 0s6.5 4 9 0" />
+    <path d="M3 17c2.5-3 5.5-3 9 0s6.5 3 9 0" opacity=".55" />
+    <path d="M3 7c2.5-3 5.5-3 9 0s6.5 3 9 0" opacity=".55" />
+  </svg>
+);

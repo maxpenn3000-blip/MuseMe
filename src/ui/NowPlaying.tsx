@@ -15,6 +15,7 @@ import {
   prev,
   requestAddToPlaylist,
   seek,
+  setImmersive,
   setNowPlaying,
   toast,
   toggleLike,
@@ -34,6 +35,7 @@ import {
   PrevIcon,
   RepeatIcon,
   ShareIcon,
+  ImmerseIcon,
   ShuffleIcon,
   TargetIcon,
 } from './icons';
@@ -229,6 +231,9 @@ export function NowPlaying() {
             </button>
             <button className="np-action" onClick={() => inspect(v.track.id)}>
               <InfoIcon /> <span>Details</span>
+            </button>
+            <button className="np-action" onClick={() => setImmersive(true)}>
+              <ImmerseIcon /> <span>Immerse</span>
             </button>
           </div>
         </div>

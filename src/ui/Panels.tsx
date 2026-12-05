@@ -241,6 +241,27 @@ export function SettingsPanel({ rendererKind }: { rendererKind: string }) {
           <p className="muted small">Context changes atmosphere and suggestions only — it never rearranges your music.</p>
         </div>
         <div className="section">
+          <h3>Colour model</h3>
+          <div className="segmented" role="radiogroup" aria-label="Colour model">
+            {(['affect+acoustic', 'affect'] as const).map((m) => (
+              <button key={m} role="radio" aria-checked={settings.colorModel === m} className={settings.colorModel === m ? 'on' : ''} onClick={() => updateSettings({ colorModel: m })}>
+                {m === 'affect' ? 'Emotion only' : 'Emotion + sound'}
+              </button>
+            ))}
+          </div>
+          <div className="segmented" role="radiogroup" aria-label="Gradient blending">
+            {(['chroma', 'oklab'] as const).map((m) => (
+              <button key={m} role="radio" aria-checked={settings.blend === m} className={settings.blend === m ? 'on' : ''} onClick={() => updateSettings({ blend: m })}>
+                {m === 'chroma' ? 'Chroma-preserving blend' : 'Standard OKLab blend'}
+              </button>
+            ))}
+          </div>
+          <p className="muted small">
+            Colour follows the emotion music is likely to be heard as expressing (valence → blue–yellow and lightness, arousal → saturation), then small refinements from
+            sound not already explained by emotion. These are research directions, not proven formulas — the comparisons here are for evaluating them.
+          </p>
+        </div>
+        <div className="section">
           <h3>Discovery direction</h3>
           <div className="segmented" role="radiogroup" aria-label="Discovery direction">
             {(['balanced', 'trending', 'new'] as const).map((d) => (

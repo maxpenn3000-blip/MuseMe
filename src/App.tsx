@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { Landscape } from './render/Landscape';
-import { boot, openSearch, setPanel, startClock, inspect, useStore, getState, subscribe, setPlaylistsOpen, closeAddToPlaylist, setNowPlaying } from './state/store';
+import { boot, openSearch, setPanel, startClock, inspect, useStore, getState, subscribe, setPlaylistsOpen, closeAddToPlaylist, setNowPlaying, setImmersive } from './state/store';
 import { NowPlaying } from './ui/NowPlaying';
+import { Immersive } from './ui/Immersive';
 import { AddToPlaylistDialog, PlaylistsSheet } from './ui/Playlists';
 import type { CameraState } from './render/types';
 import { InspectSheet } from './ui/InspectSheet';
@@ -17,6 +18,7 @@ export function App() {
   const world = useStore((s) => s.world);
   const sheetOpen = useStore((s) => s.search.open || s.settingsOpen || !!s.inspectId || s.playlistsOpen);
   const npOpen = useStore((s) => s.nowPlayingOpen);
+  const immersive = useStore((s) => s.immersive);
 
   useEffect(() => {
     const ls = new Landscape(hostRef.current!);
@@ -28,7 +30,8 @@ export function App() {
     let saved: CameraState | null = null;
     let wasOpen = false;
     const unsub = subscribe(() => {
-      const open = getState().nowPlayingOpen;
+      // "away" = Now Playing or the immersive view (which opens from it)
+      const open = getState().nowPlayingOpen || getState().immersive;
       if (open === wasOpen) return;
       wasOpen = open;
       if (open) saved = ls.snapshotCamera();
@@ -47,6 +50,7 @@ export function App() {
         const s = getState();
         if (s.addToPlaylistIds) closeAddToPlaylist();
         else if (s.inspectId) inspect(null);
+        else if (s.immersive) setImmersive(false);
         else if (s.nowPlayingOpen) setNowPlaying(false);
         else if (s.search.open) openSearch(false);
         else if (s.playlistsOpen) setPlaylistsOpen(false);
@@ -62,10 +66,10 @@ export function App() {
   }, []);
 
   return (
-    <div className={`app world-${world}` + (sheetOpen ? ' sheet-open' : '') + (npOpen ? ' np-open' : '')}>
+    <div className={`app world-${world}` + (sheetOpen ? ' sheet-open' : '') + (npOpen ? ' np-open' : '') + (immersive ? ' immersive' : '')}>
       <div
         ref={hostRef}
-        {...(npOpen ? { inert: '' } : {})}
+        {...(npOpen || immersive ? { inert: '' } : {})}
         className="landscape"
         tabIndex={0}
         role="application"
@@ -83,6 +87,7 @@ export function App() {
       <PlaylistsSheet />
       <MiniPlayer />
       <NowPlaying />
+      <Immersive />
       <AddToPlaylistDialog />
       <Toast />
       {status === 'loading' && (

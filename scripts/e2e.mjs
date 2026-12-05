@@ -409,6 +409,74 @@ for (const [name, device] of [
   await ctx.close();
 }
 
+// ── Research colour engine, playback expression & immersive view ─────────
+{
+  const { ctx, page, errors } = await newPage({ reducedMotion: 'reduce' });
+  await page.goto(BASE);
+  await ready(page);
+  await settle(page);
+  const settingsBtn = page.locator('.topbar button[aria-label="Context and settings"]');
+  await settingsBtn.click();
+  await settle(page, 600);
+  const h0 = await fieldHash(page); // reference with the sheet open (screenshots include overlapping UI)
+  await page.locator('.settings-sheet button', { hasText: 'Emotion only' }).click();
+  await settle(page, 900);
+  const h1 = await fieldHash(page);
+  check('Colour model comparison: emotion-only variant renders differently', h1 !== h0);
+  await page.locator('.settings-sheet button', { hasText: 'Emotion + sound' }).click();
+  await page.locator('.settings-sheet button', { hasText: 'Standard OKLab blend' }).click();
+  await settle(page, 900);
+  const h2 = await fieldHash(page);
+  check('Blend comparison: standard OKLab differs from chroma-preserving', h2 !== h0);
+  await page.locator('.settings-sheet button', { hasText: 'Chroma-preserving blend' }).click();
+  await settle(page, 900);
+  check('Settings return to the canonical field', (await fieldHash(page)) === h0);
+  await shot(page, '17-settings-colour-model');
+  // reduced motion: no playback modulation at all
+  await page.locator('button[aria-label="Close settings"]').click();
+  await page.evaluate(() => window.__sonic.zoomTo(4.4, 'paper-boats'));
+  await settle(page, 600);
+  const p0 = await page.evaluate(() => window.__sonic.screenOf('paper-boats'));
+  await page.mouse.click(p0.x, p0.y);
+  await settle(page, 1500);
+  const mr = await page.evaluate(() => window.__sonic.modulation());
+  check('Reduced motion: playback expression is off', mr.bass + mr.ripple + mr.pulse + Math.abs(mr.lightness) < 1e-6);
+  // full motion
+  await settingsBtn.click();
+  await page.locator('.settings-sheet button[role="radio"]', { hasText: 'Full' }).click();
+  await page.locator('button[aria-label="Close settings"]').click();
+  await settle(page, 2500);
+  const m = await page.evaluate(() => window.__sonic.modulation());
+  check('Playback drives bounded expression (bass / ripple / pulse)', m.bass + m.ripple + m.pulse > 0.05 && Math.abs(m.lightness) <= 0.05 && m.chroma >= 0.9 && m.chroma <= 1.12 && Math.abs(m.hueDeg) <= 4, JSON.stringify(m, (k, v) => (typeof v === 'number' ? +v.toFixed(3) : v)));
+  // immersive view from Now Playing
+  const camBefore = await page.evaluate(() => window.__sonic.camera());
+  await page.evaluate(() => document.querySelector('.mini-player .mp-track').click());
+  await settle(page, 500);
+  await page.locator('.np-action', { hasText: 'Immerse' }).click();
+  await settle(page, 2500);
+  check('Immersive view opens from Now Playing', await page.locator('.immersive-layer').isVisible());
+  const topOpacity = await page.locator('.topbar').evaluate((el) => getComputedStyle(el).opacity);
+  check('Immersive view hides the landscape chrome', topOpacity === '0');
+  const sc = await page.evaluate(() => window.__sonic.screenOf('paper-boats'));
+  check('Immersive view centres the playing track', Math.abs(sc.x - 640) < 40 && Math.abs(sc.y - 400) < 40, `${sc.x.toFixed(0)},${sc.y.toFixed(0)}`);
+  check('Immersive view uses the same WebGL landscape renderer', (await page.evaluate(() => window.__sonic.renderer())) === 'webgl2');
+  await page.mouse.move(600, 300);
+  await shot(page, '18-immersive');
+  await page.keyboard.press('Escape');
+  await settle(page, 400);
+  check('Escape leaves immersive back to Now Playing', (await page.locator('.now-playing').isVisible()) && !(await page.locator('.immersive-layer').count()));
+  await page.keyboard.press('Escape');
+  await settle(page, 300);
+  const camAfter = await page.evaluate(() => window.__sonic.camera());
+  check('Returning from immersive restores landscape position and zoom', Math.abs(camAfter.x - camBefore.x) < 1e-6 && Math.abs(camAfter.scale - camBefore.scale) < 1e-6);
+  await page.locator('.mini-player .play').click(); // pause
+  await settle(page, 4000);
+  const mp = await page.evaluate(() => window.__sonic.modulation());
+  check('Expression fades out when paused', mp.bass + mp.ripple + mp.pulse < 0.02, JSON.stringify(mp, (k, v) => (typeof v === 'number' ? +v.toFixed(3) : v)));
+  check('No runtime errors (colour engine / immersive)', errors.length === 0, errors.slice(0, 3).join(' | '));
+  await ctx.close();
+}
+
 // ── Scale: a much larger catalog ───────────────────────────────────────────
 {
   const { ctx, page, errors } = await newPage();
