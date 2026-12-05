@@ -70,6 +70,8 @@ describe('music title parsing', () => {
     ['Someone Like You', 'Adele - Topic', 'Adele', 'Someone Like You'],
     ['Teardrop', 'MassiveAttackVEVO', 'MassiveAttack', 'Teardrop'],
     ['Avicii - Levels | Official Audio', 'AviciiOfficialVEVO', 'Avicii', 'Levels'],
+    ['Beauty in the Dark (Groove with You) - Mos Def', 'Mos Def - Topic', 'Mos Def', 'Beauty in the Dark (Groove with You)'],
+    ['Hurt - Johnny Cash', 'JohnnyCashVEVO', 'Johnny Cash', 'Hurt'],
   ])('%s', (raw, channel, artist, title) => {
     const p = parseMusicTitle(raw, channel);
     expect(p.artist).toBe(artist);
