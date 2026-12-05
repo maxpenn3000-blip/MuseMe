@@ -1,4 +1,4 @@
-# Sonic Landscape — Phase 1 architecture & build report
+# Sonic Landscape — Phase 1 / 1.5 architecture & build report
 
 ## Starting point
 
@@ -123,7 +123,6 @@ Reduced motion (system setting or in-app): no flow, no inertia, instant camera.
 | 4 Personal library | Done | `06` (gradient after add), `12` (empty state); dedupe check |
 | 5 My Mood & discovery | Done | `07` (mood lens + path), `08` (overlay), `09` (Discover) |
 | 6 Mini-player & polish | Done | Player in all screenshots; mobile `20–22`; stress `30` |
-
 | 1.5 Playlists & Now Playing | Done | `13`–`16`, `23`, `24`; playlist/queue unit tests |
 
 `npm run e2e` runs 72 checks covering the Phase 1 and 1.5 definitions of done

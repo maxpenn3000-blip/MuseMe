@@ -1,4 +1,4 @@
-# MuseMe — Sonic Landscape (Phase 1)
+# MuseMe — Sonic Landscape (Phase 1.5)
 
 A music app where **the gradient is the interface**. Every track gets a musical
 fingerprint; fingerprints become colour, texture, motion and a stable place in a
