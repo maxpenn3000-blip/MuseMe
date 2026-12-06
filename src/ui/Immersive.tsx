@@ -4,14 +4,18 @@
  * playback expression. Same colour identities as the home gradient.
  */
 import { useEffect, useRef, useState } from 'react';
-import { getState, next, prev, setImmersive, togglePlay, useStore } from '../state/store';
+import { getState, next, prev, setImmersive, setZen, togglePlay, useStore } from '../state/store';
 import { isYouTubeTrack } from '../services/userTracks';
+import { useListener } from '../services/listenerClient';
 import { ChevronDownIcon, NextIcon, PauseIcon, PlayIcon, PrevIcon } from './icons';
 
 export function Immersive() {
   const on = useStore((s) => s.immersive);
   const p = useStore((s) => s.player);
   const index = useStore((s) => s.index);
+  const zen = useStore((s) => s.zen);
+  const lv = useListener();
+  const hearing = lv.conn === 'connected' && !!lv.status && !lv.status.paused && lv.status.state !== 'idle';
   const [chrome, setChrome] = useState(true);
   const timer = useRef<number>();
   const rootRef = useRef<HTMLDivElement>(null);
@@ -49,22 +53,31 @@ export function Immersive() {
   return (
     <div
       ref={rootRef}
-      className={'immersive-layer' + (chrome ? ' chrome' : '')}
+      className={'immersive-layer' + (chrome && !zen ? ' chrome' : '') + (zen ? ' zen' : '')}
       role="dialog"
       aria-modal="true"
       aria-label={`Immersive view: ${v.displayTitle} by ${v.artistName}`}
-      onPointerMove={wake}
-      onPointerDown={wake}
+      onPointerMove={() => !zen && wake()}
+      onPointerDown={(e) => {
+        // in Zen, a tap on the landscape itself brings the controls back
+        if (zen && e.target === e.currentTarget) setZen(false);
+        wake();
+      }}
     >
       <button className="icon-btn imm-exit" onClick={() => setImmersive(false)} aria-label="Leave immersive view">
         <ChevronDownIcon />
       </button>
-      {isYouTubeTrack(v.track) && !p.notice && <div className="imm-yt-slot" data-yt-slot="imm" />}
+      <button className="pill-btn imm-zen" onClick={() => setZen(true)} aria-label="Zen mode: only the landscape and the player" title="Zen mode">
+        Zen
+      </button>
+      {zen && <p className="sr-only" role="status">Zen mode. Tap the landscape or press Escape to show controls.</p>}
       <div className="imm-meta">
         <div className="imm-title">{v.displayTitle}</div>
         <div className="imm-artist">{v.artistName}</div>
         <div className="imm-note">
-          {isYouTubeTrack(v.track)
+          {hearing && p.playing
+            ? 'Live: measured from your PC\'s audio by Sonic Listener'
+            : isYouTubeTrack(v.track)
             ? 'YouTube playback · visuals follow estimated features of this song, not its live audio'
             : 'Simulated playback · visuals follow a simulated feature timeline, not audio'}
         </div>

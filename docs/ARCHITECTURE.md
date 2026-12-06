@@ -141,6 +141,27 @@ visualizer always share one colour identity.
 
 Policy decisions are recorded in [YOUTUBE.md](YOUTUBE.md).
 
+## Sonic Listener (Windows) and the shared analysis core
+
+```
+system audio ─WASAPI loopback─► capture page (AudioWorklet, mono 100 ms)
+   └─IPC─► worker thread: ListenerCore (src/analysis)
+              FrameAnalyzer (FFT 2048/1024) ─► live atmosphere ≈10 Hz
+              musicEvidence (tonality, pulse, pauses, syllabic) ─► idle / listening / analysing
+              Essentia.js KeyExtractor + PercivalBpmEstimator every 8 s ─► track summary (medians, confidence)
+   └─► 127.0.0.1:47800–47803  GET /status, GET /tracks, WS /live  (pairing token, origin allowlist)
+web app: services/listenerClient.ts ─► status chip, Settings, Landscape expression (measured instead of simulated)
+```
+
+- `src/analysis/` is plain TypeScript with no DOM or Node APIs. The listener and the unit tests both use it.
+- Tray app in the user session (not a Windows service), so it can capture the user's audio. Start-at-login
+  is on by default; there's a watchdog that restarts capture.
+- Stores summaries only (`sessions.json`, last 200), never audio.
+- Measured visuals are used only while a song plays in the app and the listener hears music. They pass
+  through the same bounded `ExpressionFollower` as the simulated timeline.
+- Tests: `src/analysis/analysis.test.ts` (synthetic signals, Essentia key/tempo), `npm run self-test` in
+  `agent/` (also on a Windows runner in CI), `scripts/e2e-listener.mjs` (app ↔ running listener).
+
 ## Milestone report
 
 | Milestone | Status | Evidence |

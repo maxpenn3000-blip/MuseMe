@@ -466,8 +466,62 @@ details.small summary { cursor: pointer; }
 .yt-collapse { position: absolute; top: -34px; right: 0; width: 28px; height: 28px; border-radius: 14px; background: var(--glass-strong); color: var(--fg); font-size: 18px; line-height: 1; display: none; }
 .yt-host.docked .yt-collapse { display: grid; place-items: center; }
 .np-art.yt-slot { background: #000; transform: none; }
-.imm-yt-slot { position: absolute; top: calc(14px + var(--safe-top)); right: 14px; width: min(360px, 42vw); min-width: 240px; aspect-ratio: 16 / 9; min-height: 200px; }
 @media (max-width: 640px) {
   .yt-host.docked { left: 50%; transform: translateX(-50%); width: 200px; }
-  .imm-yt-slot { width: 240px; }
 }
+.yt-section h3 { display: flex; align-items: center; gap: 2px; }
+.yt-section h3 .yt-badge { font-size: 11px; letter-spacing: 0; text-transform: none; }
+.yt-results li { grid-template-columns: 1fr auto; }
+.yt-r-main { display: grid; grid-template-columns: 128px 1fr; gap: 12px; align-items: center; text-align: left; min-width: 0; padding: 0; border-radius: 10px; }
+.yt-r-main:hover .yt-r-title { text-decoration: underline; }
+.search-sheet .import-list { margin: 4px 0 12px; }
+@media (max-width: 640px) {
+  .yt-r-main { grid-template-columns: 124px 1fr; }
+  .yt-r-main img { width: 124px; height: 70px; } /* thumbnails that start playback: at least 120×70 */
+}
+
+/* ── Floating listening window ─────────────────────────────────────────── */
+.yt-host.floating {
+  border-radius: 18px;
+  /* layered shadow: contact, lift, and a glow in the song's colour */
+  box-shadow:
+    0 2px 6px rgba(0, 0, 0, 0.35),
+    0 24px 60px rgba(0, 0, 0, 0.45),
+    0 40px 120px var(--yt-glow, rgba(0, 0, 0, 0.2));
+  transition: box-shadow 0.4s, width 0.3s, height 0.3s;
+}
+.yt-host.floating .yt-frame { border-radius: 18px; }
+.yt-host.floating.dragging { box-shadow: 0 4px 10px rgba(0, 0, 0, 0.35), 0 36px 90px rgba(0, 0, 0, 0.5), 0 50px 140px var(--yt-glow, rgba(0, 0, 0, 0.2)); transition: none; }
+/* while dragging, the iframe must not swallow the pointer */
+.yt-host.dragging iframe { pointer-events: none; }
+.yt-grip {
+  position: absolute; left: 50%; top: calc(100% + 6px); transform: translateX(-50%);
+  width: 84px; height: 30px; border-radius: 15px; display: grid; place-items: center;
+  background: transparent; touch-action: none; cursor: grab;
+}
+.yt-grip span { width: 44px; height: 5px; border-radius: 3px; background: rgba(255, 255, 255, 0.55); box-shadow: 0 1px 6px rgba(0, 0, 0, 0.4); transition: background 0.2s, width 0.2s; }
+.yt-grip:hover span, .yt-host.dragging .yt-grip span { background: rgba(255, 255, 255, 0.9); width: 56px; }
+.yt-host.dragging .yt-grip { cursor: grabbing; }
+.yt-grip:focus-visible { outline: 2px solid rgba(255, 255, 255, 0.8); }
+.yt-host.zen .yt-grip span { background: rgba(255, 255, 255, 0.22); }
+
+.imm-zen { position: absolute; top: calc(18px + var(--safe-top)); right: 16px; background: var(--glass); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); }
+.immersive-layer.zen > * { opacity: 0 !important; pointer-events: none; }
+.immersive-layer.zen { cursor: default; }
+.sr-only { position: absolute !important; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
+/* Sonic Listener status chip */
+.listener-chip {
+  position: fixed; left: 14px; top: calc(env(safe-area-inset-top, 0px) + 64px); z-index: 30;
+  display: inline-flex; align-items: center; gap: 7px; padding: 5px 11px 5px 9px;
+  border-radius: 999px; border: 1px solid rgba(255,255,255,0.12);
+  background: rgba(12,12,18,0.55); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
+  color: rgba(255,255,255,0.85); font: inherit; font-size: 12px; cursor: pointer;
+}
+.listener-chip .lc-dot { width: 7px; height: 7px; border-radius: 50%; background: #8a8a99; }
+.listener-chip.tone-ok .lc-dot { background: #5bd68a; }
+.listener-chip.tone-busy .lc-dot { background: #9d8cff; animation: lc-pulse 1.6s ease-in-out infinite; }
+.listener-chip.tone-warn .lc-dot { background: #f0b25a; }
+@keyframes lc-pulse { 50% { opacity: 0.35; } }
+@media (prefers-reduced-motion: reduce) { .listener-chip.tone-busy .lc-dot { animation: none; } }
+.app.immersive .listener-chip, .app.np-open .listener-chip { display: none; }

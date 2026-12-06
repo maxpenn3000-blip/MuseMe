@@ -112,6 +112,10 @@ export function parseMusicTitle(rawTitle: string, channel: string): { artist: st
   if (dash) {
     artist = dash[1].trim();
     title = dash[2].trim();
+    // "Song - Artist": swap when the second half is the channel's name
+    const key = (x: string) => x.toLowerCase().replace(/[^a-z0-9]/g, '');
+    const ch = key(cleanChannel(channel));
+    if (ch && key(title.replace(/\s*[([].*$/, '')) === ch && key(artist) !== ch) [artist, title] = [title, artist];
   } else {
     artist = cleanChannel(channel);
   }

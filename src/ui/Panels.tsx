@@ -1,3 +1,4 @@
+import { ListenerSection } from './ListenerChip';
 import { useMemo, useState } from 'react';
 import { MOODS, MOOD_BY_ID, MOOD_MATCH } from '../engine/moods';
 import { contextSignals, contextSuggestion } from '../services/context';
@@ -21,13 +22,12 @@ import {
   focusTrack,
   setNowPlaying,
   setPlaylistsOpen,
-  setAddMusicOpen,
   toast,
 } from '../state/store';
 import { artworkCss, formatDuration } from './artwork';
 import { isYouTubeTrack } from '../services/userTracks';
 import { YouTubeBadge } from './YouTubeBadge';
-import { CloseIcon, ListIcon, MoodIcon, MoreIcon, PlusIcon, NextIcon, PauseIcon, PlayIcon, PrevIcon, SearchIcon, SparkIcon } from './icons';
+import { CloseIcon, ListIcon, MoodIcon, MoreIcon, NextIcon, PauseIcon, PlayIcon, PrevIcon, SearchIcon, SparkIcon } from './icons';
 
 // ── Top bar ───────────────────────────────────────────────────────────────
 
@@ -39,7 +39,6 @@ export function TopBar() {
   const libCount = useStore((s) => s.libraryIds.size);
   const catCount = useStore((s) => s.index?.allIds.length ?? 0);
   const playlistsOpen = useStore((s) => s.playlistsOpen);
-  const addOpen = useStore((s) => s.addMusicOpen);
   return (
     <header className="topbar">
       <div className="brand" aria-hidden="true">
@@ -82,9 +81,6 @@ export function TopBar() {
             <SparkIcon />
           </button>
         )}
-        <button className={'icon-btn add-music-btn' + (addOpen ? ' on' : '')} onClick={() => setAddMusicOpen(!addOpen)} aria-expanded={addOpen} aria-label="Add music from YouTube" title="Add music">
-          <PlusIcon />
-        </button>
         <button className="icon-btn" onClick={() => setPanel('settings')} aria-label="Context and settings">
           <MoreIcon />
         </button>
@@ -306,6 +302,7 @@ export function SettingsPanel({ rendererKind }: { rendererKind: string }) {
           </div>
         </div>
         <YouTubeKeySection />
+        <ListenerSection />
         <div className="section">
           <h3>Library</h3>
           <div className="row-btns">

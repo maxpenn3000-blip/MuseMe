@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
 import { Landscape } from './render/Landscape';
-import { boot, openSearch, setPanel, startClock, inspect, useStore, getState, subscribe, setPlaylistsOpen, closeAddToPlaylist, setNowPlaying, setImmersive, setAddMusicOpen } from './state/store';
-import { AddMusicSheet } from './ui/AddMusic';
+import { boot, openSearch, setPanel, startClock, inspect, useStore, getState, subscribe, setPlaylistsOpen, closeAddToPlaylist, setNowPlaying, setImmersive, setZen } from './state/store';
 import { YouTubeHost } from './ui/YouTubeHost';
+import { ListenerChip } from './ui/ListenerChip';
+import { initListener } from './services/listenerClient';
 import { NowPlaying } from './ui/NowPlaying';
 import { Immersive } from './ui/Immersive';
 import { AddToPlaylistDialog, PlaylistsSheet } from './ui/Playlists';
@@ -18,7 +19,7 @@ export function App() {
   const status = useStore((s) => s.status);
   const error = useStore((s) => s.error);
   const world = useStore((s) => s.world);
-  const sheetOpen = useStore((s) => s.search.open || s.settingsOpen || !!s.inspectId || s.playlistsOpen || s.addMusicOpen);
+  const sheetOpen = useStore((s) => s.search.open || s.settingsOpen || !!s.inspectId || s.playlistsOpen);
   const npOpen = useStore((s) => s.nowPlayingOpen);
   const immersive = useStore((s) => s.immersive);
 
@@ -28,6 +29,7 @@ export function App() {
     setRendererKind(ls.rendererKind);
     boot();
     startClock();
+    initListener();
     // Now Playing: remember the exact landscape view and restore it on return.
     let saved: CameraState | null = null;
     let wasOpen = false;
@@ -52,11 +54,11 @@ export function App() {
         const s = getState();
         if (s.addToPlaylistIds) closeAddToPlaylist();
         else if (s.inspectId) inspect(null);
+        else if (s.zen) setZen(false);
         else if (s.immersive) setImmersive(false);
         else if (s.nowPlayingOpen) setNowPlaying(false);
         else if (s.search.open) openSearch(false);
         else if (s.playlistsOpen) setPlaylistsOpen(false);
-        else if (s.addMusicOpen) setAddMusicOpen(false);
         else if (s.moodOpen || s.settingsOpen) setPanel(null);
       }
     };
@@ -79,6 +81,7 @@ export function App() {
         aria-label={`${world === 'library' ? 'My Library' : 'Discover'} sonic landscape. Arrow keys pan, plus and minus zoom, 0 shows everything, Enter inspects the selected song. Use search for a list view.`}
       />
       <TopBar />
+      <ListenerChip />
       <LensChips />
       <Hint />
       <EmptyLibrary />
@@ -88,7 +91,6 @@ export function App() {
       <InspectSheet />
       <SettingsPanel rendererKind={rendererKind} />
       <PlaylistsSheet />
-      <AddMusicSheet />
       <MiniPlayer />
       <NowPlaying />
       <Immersive />

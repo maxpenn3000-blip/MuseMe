@@ -4,6 +4,12 @@ import { isNewRelease, searchTracks, trendingScore } from '../engine/search';
 import { addToLibrary, focusTrack, getState, openSearch, requestAddToPlaylist, select, setSearch, useStore } from '../state/store';
 import { CloseIcon, SearchIcon } from './icons';
 import { TrackRow } from './TrackRow';
+import { importFromYouTube } from '../state/store';
+import { parseYouTubeLinks } from '../services/youtube';
+import { ImportStatus, YouTubeResults } from './YouTubeSearch';
+
+/** The search bar takes YouTube links too: anything mentioning youtu(.be/be.com). */
+const looksLikeLink = (q: string) => /youtu\.?be|youtube\.com/i.test(q) && parseYouTubeLinks(q).videoIds.length + parseYouTubeLinks(q).playlistIds.length > 0;
 
 const DISCOVER_CHIPS = ['trending', 'new releases', 'remixes', 'covers', 'late night', 'dreamy', 'like Study Rain', '174 bpm', 'a minor', 'acoustic'];
 const LIBRARY_CHIPS = ['melancholic', 'energetic', 'remix', 'instrumental', 'dark', 'bright', 'focus'];
@@ -32,6 +38,15 @@ export function SearchSheet() {
   const toggle = (id: TrackId) => setPicked((p) => (p.includes(id) ? p.filter((x) => x !== id) : [...p, id]));
   const rowProps = { selecting, onToggle: toggle };
   const pending = debounced !== query;
+  const [submitNonce, setSubmitNonce] = useState(0);
+
+  // a pasted link is added (and played) straight away
+  useEffect(() => {
+    if (!open || !looksLikeLink(query)) return;
+    const links = parseYouTubeLinks(query);
+    setSearch({ query: '' });
+    void importFromYouTube(query, { play: links.videoIds.length === 1 && !links.playlistIds.length });
+  }, [query, open]);
 
   useEffect(() => {
     if (open) window.setTimeout(() => inputRef.current?.focus(), 50);
@@ -80,7 +95,11 @@ export function SearchSheet() {
           role="search"
           onSubmit={(e) => {
             e.preventDefault();
-            if (result?.hits[0]) openTrack(result.hits[0].id);
+            // Enter opens a clear local match; otherwise it searches YouTube now
+            const top = result?.hits[0] && index?.get(result.hits[0].id);
+            const q = query.trim().toLowerCase();
+            if (top && q && (top.track.title.toLowerCase().includes(q) || top.artistName.toLowerCase().includes(q))) openTrack(top.track.id);
+            else setSubmitNonce((n) => n + 1);
           }}
         >
           <SearchIcon />
@@ -89,7 +108,7 @@ export function SearchSheet() {
             value={query}
             onChange={(e) => setSearch({ query: e.target.value })}
             onKeyDown={(e) => e.key === 'Escape' && openSearch(false)}
-            placeholder={scope === 'library' ? 'Search My Library' : 'Songs, artists, albums, moods, “like …”'}
+            placeholder={scope === 'library' ? 'Search My Library or YouTube, or paste a link' : 'Songs, artists, moods, or paste a YouTube link'}
             aria-label={scope === 'library' ? 'Search My Library' : 'Search Discover'}
             enterKeyHint="search"
             autoComplete="off"
@@ -145,6 +164,7 @@ export function SearchSheet() {
       </div>
       <div className="sheet-body" aria-live="polite" aria-busy={pending}>
         {pending && <div className="loading-line" aria-label="Searching" />}
+        <ImportStatus />
         {result ? (
           <>
             {result.interpretation.length > 0 && (
@@ -210,7 +230,10 @@ export function SearchSheet() {
             ) : null,
           )
         )}
-        <p className="provenance">All results come from a simulated catalog. No real provider is connected and no audio is streamed.</p>
+        <YouTubeResults query={debounced} submitNonce={submitNonce} />
+        <p className="provenance">
+          Discover is a simulated demo catalog. YouTube songs play in YouTube’s own player; their colour comes from AcousticBrainz measurements when the song is found there.
+        </p>
       </div>
     </section>
   );

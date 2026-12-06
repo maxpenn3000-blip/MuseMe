@@ -2,8 +2,10 @@
 
 Sonic Landscape can now hold real songs. Musi (the app this was built around)
 has no export or API, so songs come in the way Musi itself gets them: as
-YouTube videos. Paste links, or search YouTube, in **Add music** (the **+** in
-the top bar).
+YouTube videos. Everything goes through the normal **search bar**: paste a
+YouTube link (it is added at once, and a single link starts playing), or type
+an artist or song: your own results show first, YouTube results below (after a
+short pause in typing, or straight away with Enter).
 
 ```
 YouTube link / search ──► video metadata (oEmbed, or Data API with a key)

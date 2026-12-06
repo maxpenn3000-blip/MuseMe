@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8" />
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self'" />
+<title>Sonic Listener — diagnostics</title>
+<style>
+  :root { color-scheme: dark; font: 14px/1.45 system-ui, "Segoe UI", sans-serif; }
+  body { margin: 0; padding: 20px 22px; background: #0d0c12; color: #ecebf2; }
+  h1 { font-size: 18px; margin: 0 0 2px; font-weight: 600; }
+  .muted { color: #9a97a8; font-size: 12.5px; }
+  .state { display: inline-flex; align-items: center; gap: 8px; margin: 14px 0 10px; padding: 6px 12px; border-radius: 999px; background: #1d1b27; font-weight: 500; }
+  .dot { width: 9px; height: 9px; border-radius: 50%; background: #777; }
+  .analysing .dot { background: #9be3b0; } .listening .dot { background: #f0d07a; } .error .dot { background: #ff8a75; }
+  section { background: #15141c; border-radius: 14px; padding: 12px 14px; margin: 10px 0; }
+  h2 { font-size: 11px; letter-spacing: .12em; text-transform: uppercase; color: #9a97a8; margin: 0 0 8px; font-weight: 600; }
+  .bars { display: grid; grid-template-columns: 90px 1fr 46px; gap: 6px 10px; align-items: center; }
+  .bar { height: 8px; border-radius: 4px; background: #24222e; overflow: hidden; }
+  .bar i { display: block; height: 100%; background: linear-gradient(90deg, #7c6cff, #c9b8ff); transition: width .1s linear; }
+  .num { text-align: right; font-variant-numeric: tabular-nums; color: #c9c6d6; font-size: 12.5px; }
+  dl { display: grid; grid-template-columns: 130px 1fr; gap: 4px 10px; margin: 0; }
+  dt { color: #9a97a8; } dd { margin: 0; font-variant-numeric: tabular-nums; }
+  button { font: inherit; color: #0b0a10; background: #ecebf2; border: 0; border-radius: 999px; padding: 7px 14px; cursor: pointer; margin-right: 6px; }
+  button.ghost { background: #24222e; color: #ecebf2; }
+  ul { margin: 0; padding-left: 18px; } li { margin: 2px 0; }
+</style>
+<h1>Sonic Listener</h1>
+<div class="muted">Analyses music playing on this PC, on this PC. No audio is recorded or uploaded.</div>
+<div id="state" class="state"><span class="dot"></span><span id="stateText">Starting…</span></div>
+<div>
+  <button id="connect">Open Sonic Landscape</button>
+  <button id="pause" class="ghost">Pause</button>
+</div>
+<section>
+  <h2>Live (measured now)</h2>
+  <div class="bars" id="bars"></div>
+</section>
+<section>
+  <h2>Is it music? (heuristic)</h2>
+  <div class="bars" id="evidence"></div>
+</section>
+<section>
+  <h2>This song so far (track-level)</h2>
+  <dl id="track"><dt>—</dt><dd>Nothing analysed yet</dd></dl>
+</section>
+<section>
+  <h2>System</h2>
+  <dl id="sys"></dl>
+</section>
+<section>
+  <h2>Recent sessions</h2>
+  <ul id="recent"><li class="muted">None yet</li></ul>
+</section>
+<script src="diag.js"></script>
+</html>

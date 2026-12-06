@@ -1,0 +1,50 @@
+{
+  "name": "sonic-listener",
+  "productName": "Sonic Listener",
+  "version": "0.1.0",
+  "description": "Sonic Landscape background listener: analyses music playing on this PC, locally.",
+  "license": "AGPL-3.0-or-later",
+  "private": true,
+  "main": "dist/main.js",
+  "scripts": {
+    "build": "node build.mjs",
+    "start": "npm run build && electron .",
+    "self-test": "npm run build && electron . --self-test",
+    "dist:win": "npm run build && electron-builder --win zip --x64 --publish never"
+  },
+  "dependencies": {
+    "essentia.js": "0.1.3",
+    "ws": "^8.18.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.7",
+    "@types/ws": "^8.5.12",
+    "electron": "45.6.1",
+    "electron-builder": "^26.0.12",
+    "esbuild": "^0.24.0"
+  },
+  "build": {
+    "appId": "io.github.maxpenn3000-blip.sonic-listener",
+    "productName": "Sonic Listener",
+    "files": [
+      "dist/**",
+      "assets/**",
+      "package.json"
+    ],
+    "asar": false,
+    "win": {
+      "target": [
+        {
+          "target": "zip",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "assets/icon.png"
+    },
+    "directories": {
+      "output": "release"
+    }
+  }
+}

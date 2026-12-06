@@ -13,6 +13,7 @@ import { RELATION_LABEL } from '../engine/relationships';
 import { boundsOf } from '../engine/spatial';
 import type { CatalogIndex } from '../engine/world';
 import { atmosphere } from '../services/context';
+import { liveAtmosphere } from '../services/listenerClient';
 import {
   addToLibrary,
   getState,
@@ -479,7 +480,14 @@ export class Landscape {
     // local clock between the store's coarse playback ticks
     if (p.playing) this.exprPos += dt;
     if (Math.abs(this.exprPos - p.position) > 0.6 || !p.playing) this.exprPos = p.position;
-    const frame = v && p.playing && !reduced ? simulatedFrame(v.analysis, v.fingerprint.features, this.exprPos) : null;
+    // measured audio from the Sonic Listener when it hears music, else the estimate
+    const live = v && p.playing && !reduced ? liveAtmosphere() : null;
+    this.measured = !!live;
+    const frame = live
+      ? { bass: live.bass, high: live.high, onset: live.pulse, energy: live.energy }
+      : v && p.playing && !reduced
+        ? simulatedFrame(v.analysis, v.fingerprint.features, this.exprPos)
+        : null;
     this.mod = this.expr.update(frame, dt);
     const at = visible && point ? { x: point.x, y: point.y } : null;
     const immersive = s.immersive;
@@ -487,6 +495,8 @@ export class Landscape {
   }
 
   private lastSigma = 1;
+  /** True while the expression follows measured audio from the listener. */
+  measured = false;
 
   /** Immersive view: centre the playing track and zoom into its region. */
   private flyInto(id: TrackId) {
@@ -1117,6 +1127,7 @@ export class Landscape {
       activePoints: () => this.active.length,
       drawnAnchors: () => (this.renderer as { drawn?: number }).drawn ?? null,
       modulation: () => ({ ...this.mod }),
+      measured: () => this.measured,
       track: (id: TrackId) => {
         const v = getState().index?.get(id);
         if (!v) return null;
