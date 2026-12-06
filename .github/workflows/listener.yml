@@ -1,0 +1,48 @@
+name: Sonic Listener (Windows)
+
+on:
+  push:
+    branches: ['claude/**', main]
+    paths: ['agent/**', 'src/analysis/**', '.github/workflows/listener.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: agent
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: agent/package-lock.json
+      - run: npm ci
+      - name: Build Windows zip
+        run: npm run dist:win
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+      - name: Self-test the packaged app on Windows
+        shell: pwsh
+        run: |
+          $exe = Get-ChildItem -Recurse release -Filter "Sonic Listener.exe" | Select-Object -First 1
+          if (-not $exe) { throw "exe not found" }
+          $p = Start-Process -FilePath $exe.FullName -ArgumentList "--self-test=$PWD\selftest.json" -PassThru -Wait
+          Get-Content selftest.json
+          if ($p.ExitCode -ne 0) { throw "self-test failed ($($p.ExitCode))" }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Sonic-Listener-windows-x64
+          path: agent/release/*.zip
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: self-test-report
+          path: agent/selftest.json
+          if-no-files-found: ignore
