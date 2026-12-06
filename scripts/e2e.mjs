@@ -591,12 +591,56 @@ for (const [name, device] of [
   // immersive
   await page.locator('.np-action', { hasText: 'Immerse' }).click();
   await settle(page, 800);
-  const ig = await page.evaluate(() => {
-    const h = document.querySelector('.yt-host').getBoundingClientRect();
-    const s = document.querySelector('[data-yt-slot="imm"]').getBoundingClientRect();
-    return { w: h.width, h: h.height, dx: Math.abs(h.left - s.left), dy: Math.abs(h.top - s.top) };
+  await settle(page, 600);
+  const box = () => page.evaluate(() => {
+    const r = document.querySelector('.yt-host').getBoundingClientRect();
+    const top = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+    return { x: r.left + r.width / 2, y: r.top + r.height / 2, w: r.width, h: r.height, cls: document.querySelector('.yt-host').className, onTop: !!top?.closest('.yt-host') };
   });
-  check('YouTube: player stays visible in the immersive view', ig.w >= 200 && ig.h >= 200 && ig.dx < 2 && ig.dy < 2, JSON.stringify(ig));
+  const ig = await box();
+  check('Listening window floats over the landscape, centred, ≥200×200, nothing on top',
+    ig.cls.includes('floating') && ig.w >= 200 && ig.h >= 200 && Math.abs(ig.x - 640) < 3 && Math.abs(ig.y - 400) < 3 && ig.onTop, JSON.stringify(ig));
+  await shot(page, '42-listening-window');
+  const callsBefore = (await page.evaluate(() => window.__yt.calls.length));
+  // drag by the grip (outside the video) far down-right, release → stays there
+  const grip = await page.locator('.yt-grip').boundingBox();
+  await page.mouse.move(grip.x + grip.width / 2, grip.y + grip.height / 2);
+  await page.mouse.down();
+  for (let i = 1; i <= 12; i++) await page.mouse.move(grip.x + grip.width / 2 + i * 25, grip.y + grip.height / 2 + i * 12);
+  await page.waitForTimeout(150); // pause before release: no fling
+  await page.mouse.up();
+  await settle(page, 900);
+  const moved = await box();
+  check('Listening window: drag by the grip moves it and it stays where dropped', moved.x > ig.x + 200 && moved.y > ig.y + 60, `${moved.x.toFixed(0)},${moved.y.toFixed(0)}`);
+  // drop near the centre → magnet snaps exactly to centre
+  const g2 = await page.locator('.yt-grip').boundingBox();
+  await page.mouse.move(g2.x + g2.width / 2, g2.y + g2.height / 2);
+  await page.mouse.down();
+  const tx = g2.x + g2.width / 2 - (moved.x - 640) + 40;
+  const ty = g2.y + g2.height / 2 - (moved.y - 400) + 30;
+  for (let i = 1; i <= 10; i++) await page.mouse.move(g2.x + g2.width / 2 + ((tx - g2.x - g2.width / 2) * i) / 10, g2.y + g2.height / 2 + ((ty - g2.y - g2.height / 2) * i) / 10);
+  await page.waitForTimeout(150);
+  await page.mouse.up();
+  await settle(page, 1200);
+  const snapped = await box();
+  check('Listening window: released near the centre, it is pulled to the centre', Math.abs(snapped.x - 640) < 2 && Math.abs(snapped.y - 400) < 2, `${snapped.x.toFixed(1)},${snapped.y.toFixed(1)}`);
+  const yt2 = await page.evaluate(() => window.__yt);
+  check('Listening window: moving it never interrupts playback', yt2.state === 1 && yt2.calls.slice(callsBefore).every((c) => c[0] !== 'pause' && c[0] !== 'load' && c[0] !== 'cue'), JSON.stringify(yt2.calls.slice(callsBefore)));
+  // Zen
+  await page.mouse.move(100, 100);
+  await page.locator('.imm-zen').click();
+  await settle(page, 900);
+  const zen = await page.evaluate(() => ({
+    hidden: [...document.querySelectorAll('.immersive-layer > *')].every((e) => getComputedStyle(e).opacity === '0'),
+    host: document.querySelector('.yt-host').className,
+  }));
+  const zb = await box();
+  check('Zen: everything but the landscape and the player is hidden; player still visible and on top', zen.hidden && zb.onTop && zb.w >= 200 && !zen.host.includes('off'), JSON.stringify(zen));
+  check('Zen: playback continues', (await page.evaluate(() => window.__yt.state)) === 1);
+  await shot(page, '46-zen');
+  await page.mouse.click(60, 700); // tap the landscape
+  await settle(page, 500);
+  check('Zen: a tap on the landscape brings the controls back', (await page.locator('.immersive-layer.zen').count()) === 0);
   check('YouTube: immersive note says visuals are estimated, not live audio', (await page.locator('.imm-note').textContent()).includes('not its live audio'));
   await shot(page, '42-youtube-immersive');
   await page.keyboard.press('Escape');

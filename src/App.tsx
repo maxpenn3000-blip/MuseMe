@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Landscape } from './render/Landscape';
-import { boot, openSearch, setPanel, startClock, inspect, useStore, getState, subscribe, setPlaylistsOpen, closeAddToPlaylist, setNowPlaying, setImmersive } from './state/store';
+import { boot, openSearch, setPanel, startClock, inspect, useStore, getState, subscribe, setPlaylistsOpen, closeAddToPlaylist, setNowPlaying, setImmersive, setZen } from './state/store';
 import { YouTubeHost } from './ui/YouTubeHost';
 import { NowPlaying } from './ui/NowPlaying';
 import { Immersive } from './ui/Immersive';
@@ -51,6 +51,7 @@ export function App() {
         const s = getState();
         if (s.addToPlaylistIds) closeAddToPlaylist();
         else if (s.inspectId) inspect(null);
+        else if (s.zen) setZen(false);
         else if (s.immersive) setImmersive(false);
         else if (s.nowPlayingOpen) setNowPlaying(false);
         else if (s.search.open) openSearch(false);

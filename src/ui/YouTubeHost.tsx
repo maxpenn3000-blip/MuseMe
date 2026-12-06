@@ -9,14 +9,19 @@
  *  - each video's Made-for-Kids status is looked up before it is embedded,
  *    and the privacy-enhanced (youtube-nocookie) host is always used.
  *
- * The player sits in a "slot": the immersive view's corner, else the Now
- * Playing artwork, else a small dock above the mini-player. It is one iframe
- * that moves between slots, so playback never restarts.
+ * Where it sits:
+ *  - in the immersive / listening view it FLOATS over the landscape: centred by
+ *    default, draggable by a grip outside the video, pulled to snap points
+ *    (centre, upper, lower) when released near them, always fully on screen;
+ *  - else in the Now Playing artwork slot;
+ *  - else in a small dock above the mini-player.
+ * It is one iframe that moves between these, so playback never restarts.
  */
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import { getState, subscribe, updateVideoMeta, useStore, ytReport } from '../state/store';
 import { isYouTubeTrack, videoIdOf } from '../services/userTracks';
 import { videosDetails } from '../services/youtube';
+import { clampCentre, floatSize, settleTarget } from './floatGeometry';
 
 declare global {
   interface Window {
@@ -48,7 +53,9 @@ function loadApi(): Promise<any> {
   return apiPromise;
 }
 
-const SLOT_ORDER = ['imm', 'np'];
+const SLOT_ORDER = ['np'];
+const FLOAT_KEY = 'sonic-landscape:float-pos:v1';
+
 const ERRORS: Record<number, string> = {
   2: 'YouTube couldn’t play this video (bad id).',
   5: 'YouTube’s player failed on this video.',
@@ -62,7 +69,12 @@ export function YouTubeHost() {
   const isYt = useStore((s) => !!s.player.trackId && isYouTubeTrack(s.index?.get(s.player.trackId)?.track));
   const hasKey = useStore((s) => !!s.settings.youtubeApiKey.trim());
   const playing = useStore((s) => s.player.playing);
+  const immersive = useStore((s) => s.immersive);
+  const zen = useStore((s) => s.zen);
   const [collapsed, setCollapsed] = useState(false);
+  const [dragging, setDragging] = useState(false);
+  // floating window: centre position (px), target, velocity
+  const fl = useRef({ x: NaN, y: NaN, tx: NaN, ty: NaN, vx: 0, vy: 0, drag: null as null | { dx: number; dy: number; lastX: number; lastY: number; lastT: number; vx: number; vy: number } });
   const boxRef = useRef<HTMLDivElement>(null);
   const mountRef = useRef<HTMLDivElement>(null);
   const playerRef = useRef<any>(null);
@@ -70,6 +82,7 @@ export function YouTubeHost() {
   const loadedRef = useRef<string | null>(null);
   const active = isYt && hasKey;
   const shown = active && !collapsed;
+  const floating = shown && immersive;
 
   // Asking to play brings a collapsed player back (it must be visible to play).
   useEffect(() => {
@@ -82,6 +95,12 @@ export function YouTubeHost() {
     let raf = 0;
     const box = boxRef.current!;
     const place = () => {
+      if (getState().immersive) {
+        placeFloat(box);
+        raf = requestAnimationFrame(place);
+        return;
+      }
+      box.classList.remove('floating');
       let slot: HTMLElement | null = null;
       for (const name of SLOT_ORDER) {
         const el = document.querySelector<HTMLElement>(`[data-yt-slot="${name}"]`);
@@ -113,6 +132,97 @@ export function YouTubeHost() {
     place();
     return () => cancelAnimationFrame(raf);
   }, [shown]);
+
+  function placeFloat(box: HTMLDivElement) {
+    const vw = window.innerWidth;
+    const vh = window.innerHeight;
+    const size = floatSize(vw, vh);
+    const f = fl.current;
+    if (Number.isNaN(f.x)) {
+      let start = { x: vw / 2, y: vh / 2 };
+      try {
+        const saved = JSON.parse(localStorage.getItem(FLOAT_KEY) ?? 'null');
+        if (saved && typeof saved.fx === 'number') start = { x: saved.fx * vw, y: saved.fy * vh };
+      } catch {
+        /* default */
+      }
+      start = clampCentre(start, vw, vh, size);
+      Object.assign(f, { x: start.x, y: start.y, tx: start.x, ty: start.y, vx: 0, vy: 0 });
+    }
+    if (!f.drag) {
+      // keep the target valid after rotation / resize
+      const t = clampCentre({ x: f.tx, y: f.ty }, vw, vh, size);
+      f.tx = t.x;
+      f.ty = t.y;
+      // critically damped spring toward the target (the "magnet")
+      const k = 0.16;
+      f.vx = (f.vx + (f.tx - f.x) * k) * 0.62;
+      f.vy = (f.vy + (f.ty - f.y) * k) * 0.62;
+      f.x += f.vx;
+      f.y += f.vy;
+      if (Math.abs(f.tx - f.x) < 0.3 && Math.abs(f.ty - f.y) < 0.3) {
+        f.x = f.tx;
+        f.y = f.ty;
+      }
+    }
+    const c = clampCentre({ x: f.x, y: f.y }, vw, vh, size);
+    box.classList.remove('docked');
+    box.classList.add('floating');
+    box.style.width = `${size.w}px`;
+    box.style.height = `${size.h}px`;
+    box.style.left = `${c.x - size.w / 2}px`;
+    box.style.top = `${c.y - size.h / 2}px`;
+  }
+
+  const onGripDown = (e: import('react').PointerEvent) => {
+    const f = fl.current;
+    (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+    f.drag = { dx: e.clientX - f.x, dy: e.clientY - f.y, lastX: e.clientX, lastY: e.clientY, lastT: performance.now(), vx: 0, vy: 0 };
+    setDragging(true);
+  };
+  const onGripMove = (e: import('react').PointerEvent) => {
+    const f = fl.current;
+    const d = f.drag;
+    if (!d) return;
+    const now = performance.now();
+    const dt = Math.max(1, now - d.lastT) / 1000;
+    d.vx = d.vx * 0.6 + ((e.clientX - d.lastX) / dt) * 0.4;
+    d.vy = d.vy * 0.6 + ((e.clientY - d.lastY) / dt) * 0.4;
+    d.lastX = e.clientX;
+    d.lastY = e.clientY;
+    d.lastT = now;
+    const size = floatSize(window.innerWidth, window.innerHeight);
+    const c = clampCentre({ x: e.clientX - d.dx, y: e.clientY - d.dy }, window.innerWidth, window.innerHeight, size);
+    f.x = f.tx = c.x;
+    f.y = f.ty = c.y;
+  };
+  const onGripUp = () => {
+    const f = fl.current;
+    const d = f.drag;
+    if (!d) return;
+    f.drag = null;
+    setDragging(false);
+    const vw = window.innerWidth;
+    const vh = window.innerHeight;
+    // a pause before letting go means no fling
+    const still = performance.now() - d.lastT > 80;
+    const t = settleTarget({ x: f.x, y: f.y }, still ? { x: 0, y: 0 } : { x: d.vx, y: d.vy }, vw, vh, floatSize(vw, vh));
+    f.tx = t.x;
+    f.ty = t.y;
+    try {
+      localStorage.setItem(FLOAT_KEY, JSON.stringify({ fx: t.x / vw, fy: t.y / vh }));
+    } catch {
+      /* ignore */
+    }
+  };
+  const nudge = (dx: number, dy: number) => {
+    const f = fl.current;
+    const vw = window.innerWidth;
+    const vh = window.innerHeight;
+    const t = clampCentre({ x: f.tx + dx, y: f.ty + dy }, vw, vh, floatSize(vw, vh));
+    f.tx = t.x;
+    f.ty = t.y;
+  };
 
   // Create the player once it is first needed.
   useEffect(() => {
@@ -213,10 +323,38 @@ export function YouTubeHost() {
   }, [shown, trackId]);
 
   return (
-    <div ref={boxRef} className={'yt-host docked' + (shown ? '' : ' off')} aria-hidden={!shown}>
+    <div
+      ref={boxRef}
+      className={'yt-host docked' + (shown ? '' : ' off') + (dragging ? ' dragging' : '') + (zen ? ' zen' : '')}
+      aria-hidden={!shown}
+      style={glowStyle(trackId)}
+    >
       <div className="yt-frame">
         <div ref={mountRef} />
       </div>
+      {floating && (
+        <button
+          className="yt-grip"
+          onPointerDown={onGripDown}
+          onPointerMove={onGripMove}
+          onPointerUp={onGripUp}
+          onPointerCancel={onGripUp}
+          onKeyDown={(e) => {
+            const step = e.shiftKey ? 60 : 20;
+            if (e.key === 'ArrowUp') nudge(0, -step);
+            else if (e.key === 'ArrowDown') nudge(0, step);
+            else if (e.key === 'ArrowLeft') nudge(-step, 0);
+            else if (e.key === 'ArrowRight') nudge(step, 0);
+            else if (e.key === 'Home') nudge(window.innerWidth / 2 - fl.current.tx, window.innerHeight / 2 - fl.current.ty);
+            else return;
+            e.preventDefault();
+          }}
+          aria-label="Move the player (drag, or use arrow keys; Home centres it)"
+          title="Drag to move"
+        >
+          <span aria-hidden="true" />
+        </button>
+      )}
       <button
         className="yt-collapse"
         onClick={() => {
@@ -228,6 +366,14 @@ export function YouTubeHost() {
       </button>
     </div>
   );
+}
+
+/** A soft glow in the song's own colour, so the window sits in its landscape. */
+function glowStyle(trackId: string | null): CSSProperties | undefined {
+  const v = trackId ? getState().index?.get(trackId) : undefined;
+  if (!v) return undefined;
+  const [r, g, b] = v.fingerprint.color.map((c) => Math.round(255 * Math.pow(Math.min(1, Math.max(0, c)), 1 / 2.2)));
+  return { ['--yt-glow' as string]: `rgba(${r}, ${g}, ${b}, 0.45)` };
 }
 
 /** YouTube requires checking each embedded video's Made-for-Kids status. */

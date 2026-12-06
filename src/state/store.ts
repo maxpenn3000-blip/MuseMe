@@ -103,6 +103,8 @@ export interface AppState {
   immersive: boolean;
   /** World to return to when the immersive view closes (if it switched). */
   immersiveReturnWorld: WorldId | null;
+  /** Zen: in the immersive view, hide everything but the landscape and the player. */
+  zen: boolean;
 }
 
 const DEFAULT_SETTINGS: Settings = {
@@ -145,6 +147,7 @@ let state: AppState = {
   nowPlayingOpen: false,
   immersive: false,
   immersiveReturnWorld: null,
+  zen: false,
   settings: loadSettings(DEFAULT_SETTINGS),
   phase: dayPhase(),
   toast: null,
@@ -822,8 +825,13 @@ export function setImmersive(on: boolean) {
     });
   } else {
     const back = state.immersiveReturnWorld;
-    set({ immersive: false, immersiveReturnWorld: null, nowPlayingOpen: true, ...(back ? { world: back } : {}) });
+    set({ immersive: false, zen: false, immersiveReturnWorld: null, nowPlayingOpen: true, ...(back ? { world: back } : {}) });
   }
+}
+
+export function setZen(on: boolean) {
+  if (on && !state.immersive) return;
+  set({ zen: on });
 }
 
 // ── Likes ─────────────────────────────────────────────────────────────────

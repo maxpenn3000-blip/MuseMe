@@ -233,3 +233,30 @@ describe('user track persistence', () => {
     }
   });
 });
+
+describe('floating player geometry', async () => {
+  const { floatSize, settleTarget, clampCentre } = await import('../ui/floatGeometry');
+  it('is never smaller than YouTube’s 200×200 minimum', () => {
+    for (const [vw, vh] of [[320, 568], [375, 667], [390, 844], [430, 932], [844, 390], [1280, 800], [250, 400]]) {
+      const s = floatSize(vw, vh);
+      expect(s.w, `${vw}×${vh}`).toBeGreaterThanOrEqual(200);
+      expect(s.h, `${vw}×${vh}`).toBeGreaterThanOrEqual(200);
+    }
+  });
+  it('fits a 16:9 window on a 390-pt iPhone in portrait', () => {
+    const s = floatSize(390, 844);
+    expect(s.w).toBeLessThanOrEqual(390 - 32);
+    expect(Math.abs(s.w / s.h - 16 / 9)).toBeLessThan(0.02);
+  });
+  it('snaps to the centre when released near it, stays put when far, always on screen', () => {
+    const vw = 390, vh = 844;
+    const size = floatSize(vw, vh);
+    expect(settleTarget({ x: 210, y: 440 }, { x: 0, y: 0 }, vw, vh, size)).toEqual({ x: 195, y: 422 });
+    const far = settleTarget({ x: 195, y: 780 }, { x: 0, y: 0 }, vw, vh, size);
+    expect(far.y).toBeGreaterThan(422 + 100);
+    const flung = settleTarget({ x: 195, y: 422 }, { x: 0, y: 9000 }, vw, vh, size);
+    const c = clampCentre(flung, vw, vh, size);
+    expect(flung).toEqual(c);
+    expect(flung.y + size.h / 2).toBeLessThanOrEqual(vh);
+  });
+});
