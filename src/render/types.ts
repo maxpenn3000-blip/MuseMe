@@ -58,6 +58,8 @@ export interface FieldUniforms {
     bass: number;
     ripple: number;
     pulse: number;
+    /** Strength of waves, ripples and pulses: 1 for estimates, higher for measured audio (bounded). */
+    fxGain: number;
   };
 }
 

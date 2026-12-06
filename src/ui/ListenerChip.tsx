@@ -47,7 +47,7 @@ export function ListenerSection() {
               {t.key ? ` · ${NOTES[t.key.value.tonic]} ${t.key.value.mode}` : ''} · {Math.round(t.durationSec)} s heard (measured on your PC)
             </p>
           )}
-          <p className="muted small">While the listener hears music and a song plays here, the landscape moves with the measured audio instead of estimates.</p>
+          <p className="muted small">While the listener hears music, the landscape moves with it: around the song playing here, or across the whole view when nothing plays here. If it stays still, set Motion (above) to Full.</p>
           <div className="row-btns">
             {v.conn !== 'connected' && <button className="pill-btn" onClick={reconnectNow}>Try again</button>}
             <button className="pill-btn" onClick={forgetListener}>Disconnect</button>

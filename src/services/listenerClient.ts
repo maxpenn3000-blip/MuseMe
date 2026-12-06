@@ -61,16 +61,28 @@ function loadPairing(): Pairing | null {
 /** Call once at start-up: picks up a pairing link and connects if paired. */
 export function initListener() {
   if (typeof window === 'undefined') return;
-  const fromUrl = parsePairing(window.location.hash);
-  if (fromUrl) {
-    localStorage.setItem(KEY, JSON.stringify(fromUrl));
-    history.replaceState(null, '', window.location.pathname + window.location.search);
-  }
-  const p = fromUrl ?? loadPairing();
+  const takePairing = () => {
+    const fromUrl = parsePairing(window.location.hash);
+    if (fromUrl) {
+      localStorage.setItem(KEY, JSON.stringify(fromUrl));
+      history.replaceState(null, '', window.location.pathname + window.location.search);
+    }
+    return fromUrl;
+  };
+  const p = takePairing() ?? loadPairing();
   if (p) {
     set({ paired: true });
     connect(p);
   }
+  // a pairing link opened in a tab that already shows the app
+  window.addEventListener('hashchange', () => {
+    const q = takePairing();
+    if (q) {
+      retry = 0;
+      set({ paired: true });
+      connect(q);
+    }
+  });
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'visible' && view.paired && view.conn === 'unreachable') reconnectNow();
   });

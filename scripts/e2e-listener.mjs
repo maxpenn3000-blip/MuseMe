@@ -28,6 +28,13 @@ await page.waitForFunction(() => /analysing|listening/.test(document.querySelect
 check('chip shows the listener hearing music', true, await page.locator('.listener-chip').textContent());
 await page.screenshot({ path: 'docs/screenshots/51-listener-chip.png' });
 
+// nothing playing here: the whole view follows the PC's audio
+await page.waitForFunction(() => window.__sonic.measured(), null, { timeout: 8000 }).catch(() => {});
+check('live atmosphere without a song playing here', await page.evaluate(() => window.__sonic.measured()));
+await page.waitForTimeout(2500);
+const g = await page.evaluate(() => window.__sonic.modulation());
+check('live atmosphere actually modulates', g.bass + g.ripple + g.pulse > 0.05, JSON.stringify(g));
+
 // play a demo song: the landscape should follow measured audio
 await page.evaluate(() => window.__sonic.play('glasshouse-summer'));
 await page.waitForFunction(() => window.__sonic.measured(), null, { timeout: 8000 }).catch(() => {});
