@@ -6,6 +6,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { getState, next, prev, setImmersive, setZen, togglePlay, useStore } from '../state/store';
 import { isYouTubeTrack } from '../services/userTracks';
+import { useListener } from '../services/listenerClient';
 import { ChevronDownIcon, NextIcon, PauseIcon, PlayIcon, PrevIcon } from './icons';
 
 export function Immersive() {
@@ -13,6 +14,8 @@ export function Immersive() {
   const p = useStore((s) => s.player);
   const index = useStore((s) => s.index);
   const zen = useStore((s) => s.zen);
+  const lv = useListener();
+  const hearing = lv.conn === 'connected' && !!lv.status && !lv.status.paused && lv.status.state !== 'idle';
   const [chrome, setChrome] = useState(true);
   const timer = useRef<number>();
   const rootRef = useRef<HTMLDivElement>(null);
@@ -72,7 +75,9 @@ export function Immersive() {
         <div className="imm-title">{v.displayTitle}</div>
         <div className="imm-artist">{v.artistName}</div>
         <div className="imm-note">
-          {isYouTubeTrack(v.track)
+          {hearing && p.playing
+            ? 'Live: measured from your PC\'s audio by Sonic Listener'
+            : isYouTubeTrack(v.track)
             ? 'YouTube playback · visuals follow estimated features of this song, not its live audio'
             : 'Simulated playback · visuals follow a simulated feature timeline, not audio'}
         </div>

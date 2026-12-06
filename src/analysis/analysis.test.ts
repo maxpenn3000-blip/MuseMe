@@ -166,3 +166,16 @@ describe('listener core: states, live atmosphere and track summaries', () => {
     expect(isNewSong(a, { bpm: 240, chroma: a.chroma })).toBe(false);
   });
 });
+
+import { parsePairing } from '../services/listenerClient';
+describe('listener pairing link', () => {
+  it('reads port and token from the fragment', () => {
+    expect(parsePairing('#listener=47800.abcdef0123456789abcdef')).toEqual({ port: 47800, token: 'abcdef0123456789abcdef' });
+    expect(parsePairing('#x=1&listener=47801.abcdef0123456789abcdef')?.port).toBe(47801);
+  });
+  it('rejects malformed links', () => {
+    expect(parsePairing('#listener=80.abcdef0123456789abcdef')).toBeNull();
+    expect(parsePairing('#listener=47800.short')).toBeNull();
+    expect(parsePairing('')).toBeNull();
+  });
+});

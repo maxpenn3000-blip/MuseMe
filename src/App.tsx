@@ -2,6 +2,8 @@ import { useEffect, useRef, useState } from 'react';
 import { Landscape } from './render/Landscape';
 import { boot, openSearch, setPanel, startClock, inspect, useStore, getState, subscribe, setPlaylistsOpen, closeAddToPlaylist, setNowPlaying, setImmersive, setZen } from './state/store';
 import { YouTubeHost } from './ui/YouTubeHost';
+import { ListenerChip } from './ui/ListenerChip';
+import { initListener } from './services/listenerClient';
 import { NowPlaying } from './ui/NowPlaying';
 import { Immersive } from './ui/Immersive';
 import { AddToPlaylistDialog, PlaylistsSheet } from './ui/Playlists';
@@ -27,6 +29,7 @@ export function App() {
     setRendererKind(ls.rendererKind);
     boot();
     startClock();
+    initListener();
     // Now Playing: remember the exact landscape view and restore it on return.
     let saved: CameraState | null = null;
     let wasOpen = false;
@@ -78,6 +81,7 @@ export function App() {
         aria-label={`${world === 'library' ? 'My Library' : 'Discover'} sonic landscape. Arrow keys pan, plus and minus zoom, 0 shows everything, Enter inspects the selected song. Use search for a list view.`}
       />
       <TopBar />
+      <ListenerChip />
       <LensChips />
       <Hint />
       <EmptyLibrary />

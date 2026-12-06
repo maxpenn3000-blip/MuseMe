@@ -509,3 +509,19 @@ details.small summary { cursor: pointer; }
 .immersive-layer.zen > * { opacity: 0 !important; pointer-events: none; }
 .immersive-layer.zen { cursor: default; }
 .sr-only { position: absolute !important; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
+/* Sonic Listener status chip */
+.listener-chip {
+  position: fixed; left: 14px; top: calc(env(safe-area-inset-top, 0px) + 64px); z-index: 30;
+  display: inline-flex; align-items: center; gap: 7px; padding: 5px 11px 5px 9px;
+  border-radius: 999px; border: 1px solid rgba(255,255,255,0.12);
+  background: rgba(12,12,18,0.55); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
+  color: rgba(255,255,255,0.85); font: inherit; font-size: 12px; cursor: pointer;
+}
+.listener-chip .lc-dot { width: 7px; height: 7px; border-radius: 50%; background: #8a8a99; }
+.listener-chip.tone-ok .lc-dot { background: #5bd68a; }
+.listener-chip.tone-busy .lc-dot { background: #9d8cff; animation: lc-pulse 1.6s ease-in-out infinite; }
+.listener-chip.tone-warn .lc-dot { background: #f0b25a; }
+@keyframes lc-pulse { 50% { opacity: 0.35; } }
+@media (prefers-reduced-motion: reduce) { .listener-chip.tone-busy .lc-dot { animation: none; } }
+.app.immersive .listener-chip, .app.np-open .listener-chip { display: none; }

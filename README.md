@@ -12,6 +12,9 @@ continuous, zoomable landscape. You explore music by moving through it.
 - **Real music from YouTube** — paste a link or search YouTube from the normal search bar. Songs play in
   YouTube's own player, and their colour comes from real AcousticBrainz measurements when a
   match exists. See [docs/YOUTUBE.md](docs/YOUTUBE.md).
+- **Sonic Listener for Windows** (test build): a tray app that measures the music your PC plays
+  (tempo, key, energy, bands) on the PC itself and makes the landscape move with the real audio.
+  Step by step: [docs/WINDOWS-LISTENER.md](docs/WINDOWS-LISTENER.md).
 - **Colour is grounded in music–emotion research**: perceived valence and arousal drive
   colour first, and sound refines it. See [docs/RESEARCH.md](docs/RESEARCH.md). *Immerse*
   (in Now Playing) turns the same landscape into a full-screen visualizer.
@@ -81,7 +84,8 @@ moods (`late night`), characteristics (`dark`, `fast`, `instrumental`), tempo
 | Audio analysis (key, BPM, chords, energy, timbre…) | **Simulated** values, in the shape a real analysis pipeline would produce |
 | Playback | **Simulated** — a timer advances progress; **no audio plays**. Labelled in the player. Some tracks intentionally have “no preview”. |
 | Fingerprint → colour / texture / motion / position | Real engine (emotion-first OKLCH model, residualised acoustic refinements, gamut mapping). Its inputs are simulated; its weights are untested starting points — see docs/RESEARCH.md |
-| Playback-driven visuals (waves, ripples, pulses) | Real smoothing and bounds; the feature timeline driving them is **simulated** from the analysis (no audio is analysed) |
+| Playback-driven visuals (waves, ripples, pulses) | Real smoothing and bounds. With Sonic Listener connected and hearing music: **measured** from your PC's audio. Otherwise **simulated** from the analysis |
+| Sonic Listener (Windows) | **Real** loopback analysis on your PC (Essentia.js key/tempo, own DSP for bands, brightness, music detection). Song identification **not yet** |
 | Listener validation study | **Not run** — proposed design in docs/RESEARCH.md |
 | Search, mood scoring, recommendations, lineage graph | Real, running on the simulated data |
 | Library, playlists, track order and likes | Real — `localStorage` on this device, references only (no audio) |
@@ -96,3 +100,7 @@ moods (`late night`), characteristics (`dark`, `fast`, `instrumental`), tempo
 See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the data model, rendering
 pipeline, milestone report and known limitations, and
 [docs/RESEARCH.md](docs/RESEARCH.md) for the research foundation of the colour engine.
+
+## Licence
+
+AGPL-3.0-or-later (see [LICENSE](LICENSE)), because the analysis uses Essentia.js. Personal, non-commercial project.

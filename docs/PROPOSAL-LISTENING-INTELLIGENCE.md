@@ -10,6 +10,20 @@ Labels used throughout:
 
 ---
 
+## Status (December 2026)
+
+Decisions: personal and non-commercial; **Essentia** (so the project is AGPL-3.0); sync later; loopback analysis of
+YouTube in the browser is OK; you test the `.exe` on Windows.
+
+Built so far:
+- **Floating listening window + Zen** (Phase D, first part) — done.
+- **Windows Sonic Listener** (Phase B) — done as a test build. It's Electron, not C#: it reuses the same TypeScript
+  analysis core (`src/analysis/`) as the web app, and Electron provides WASAPI loopback. It's built and
+  self-tested on a Windows runner by `.github/workflows/listener.yml`. Real loopback on your PC is not yet tested.
+- **App ↔ listener**: pairing link, status chip, Settings section, and live measured visuals. Tested end to end
+  on Linux with a test signal.
+- Next: Phase C (profile v2, identification, unidentified sessions), after your Windows test.
+
 ## 1. Audit — current project status
 
 ### What exists and works

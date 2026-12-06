@@ -1,3 +1,4 @@
+import { ListenerSection } from './ListenerChip';
 import { useMemo, useState } from 'react';
 import { MOODS, MOOD_BY_ID, MOOD_MATCH } from '../engine/moods';
 import { contextSignals, contextSuggestion } from '../services/context';
@@ -301,6 +302,7 @@ export function SettingsPanel({ rendererKind }: { rendererKind: string }) {
           </div>
         </div>
         <YouTubeKeySection />
+        <ListenerSection />
         <div className="section">
           <h3>Library</h3>
           <div className="row-btns">
