@@ -427,7 +427,7 @@ export class Landscape {
 
     const arrival = s.lastAdded && t - s.lastAdded.at < 2200;
     const pulse = !reduced && !!s.selectedId;
-    const needsResolve = splatsDirty || !reduced;
+    const needsResolve = splatsDirty || !reduced || this.measured || this.liveExpr.active;
     if (!needsResolve && !pulse && !arrival) return;
 
     const u = this.u;
@@ -483,27 +483,28 @@ export class Landscape {
     // local clock between the store's coarse playback ticks
     if (p.playing) this.exprPos += dt;
     if (Math.abs(this.exprPos - p.position) > 0.6 || !p.playing) this.exprPos = p.position;
-    // Measured audio from the Sonic Listener, whenever it hears music on this PC.
-    // With a song playing here, it drives that song's neighbourhood (instead of
-    // the estimate); otherwise it moves the whole view as a live atmosphere.
-    const live = !reduced ? liveAtmosphere() : null;
+    // Measured audio from the Sonic Listener, whenever it hears music on this PC:
+    // the whole view follows it. With reduced motion, only slow light and colour
+    // shifts remain (no waves, no beat flashes).
+    const live = liveAtmosphere();
     this.measured = !!live;
     const frame = live
-      ? { bass: live.bass, high: live.high, onset: live.pulse, energy: live.energy }
+      ? { bass: reduced ? 0 : live.bass, high: reduced ? 0 : live.high, onset: reduced ? 0 : live.pulse, energy: live.energy }
       : v && p.playing && !reduced
         ? simulatedFrame(v.analysis, v.fingerprint.features, this.exprPos)
         : null;
-    this.mod = live ? this.liveExpr.update(frame, dt) : this.expr.update(frame, dt);
-    if (!live) this.liveExpr.update(null, dt);
     const immersive = s.immersive;
-    const sigmaR = Math.max(1, (this.lastSigma || 1) * 0.8);
-    const fxGain = live ? 2.6 : 1;
-    if (live && !(p.playing && visible && point)) {
-      // whole view: centred on the camera, radius far beyond the screen
-      return { at: { x: this.cam.x, y: this.cam.y }, radius: 1e5 / Math.max(1e-3, this.cam.scale), amount: 0.9, fxGain };
+    if (live || this.liveExpr.active) {
+      // measured audio (or its fade-out when the music stops)
+      this.mod = this.liveExpr.update(live ? frame : null, dt);
+      this.expr.update(null, dt);
+      // centred on the camera, radius far beyond the screen
+      return { at: { x: this.cam.x, y: this.cam.y }, radius: 1e5 / Math.max(1e-3, this.cam.scale), amount: 0.9, fxGain: 2.6 };
     }
+    this.mod = this.expr.update(frame, dt);
     const at = visible && point ? { x: point.x, y: point.y } : null;
-    return { at, radius: (immersive ? 9 : 4.5) * sigmaR, amount: reduced ? 0 : immersive ? 1 : live ? 0.8 : 0.55, fxGain };
+    const sigmaR = Math.max(1, (this.lastSigma || 1) * 0.8);
+    return { at, radius: (immersive ? 9 : 4.5) * sigmaR, amount: reduced ? 0 : immersive ? 1 : 0.55, fxGain: 1 };
   }
 
   private lastSigma = 1;

@@ -26,6 +26,20 @@ export class Canvas2DRenderer implements FieldRenderer {
   }
 
   render(points: RenderPoint[], cam: CameraState, u: FieldUniforms, splatsDirty: boolean) {
+    // measured audio (Sonic Listener): cheap whole-view response via CSS
+    const pl = u.play;
+    const live = pl.fxGain > 1.5 && pl.amount > 0;
+    const st = this.canvas.style;
+    if (live) {
+      const anim = u.animate ? 1 : 0;
+      st.filter = `brightness(${(1 + pl.lightness * 2 + 0.25 * pl.pulse * anim).toFixed(3)}) saturate(${(pl.chroma * (1 + 0.2 * pl.bass * anim)).toFixed(3)})`;
+      st.transform = `scale(${(1 + 0.05 * pl.bass * anim).toFixed(4)})`;
+      this.liveStyled = true;
+    } else if (this.liveStyled) {
+      st.filter = '';
+      st.transform = '';
+      this.liveStyled = false;
+    }
     if (!splatsDirty) return;
     const { ctx, w, h } = this;
     const k = w / (this.canvas.clientWidth || w * 3);
@@ -47,6 +61,8 @@ export class Canvas2DRenderer implements FieldRenderer {
       ctx.fillRect(sx - r, sy - r, r * 2, r * 2);
     }
   }
+
+  private liveStyled = false;
 
   dispose() {}
 }

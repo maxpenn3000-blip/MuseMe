@@ -128,3 +128,13 @@ describe('moods & recommendations', () => {
     for (const r of recs) expect(STARTER_LIBRARY).not.toContain(r.id);
   });
 });
+
+import { SpatialIndex as SI, USER_SPACING as US } from './spatial';
+describe('room around your own songs', () => {
+  it('unanalysed songs added at one spot spread at least USER_SPACING apart', () => {
+    const sp = new SI();
+    const pts = Array.from({ length: 12 }, (_, i) => sp.place('yt:v' + i, { x: 3, y: -2 }, US));
+    for (let i = 0; i < pts.length; i++)
+      for (let j = i + 1; j < pts.length; j++) expect(Math.hypot(pts[i].x - pts[j].x, pts[i].y - pts[j].y)).toBeGreaterThan(US - 0.02);
+  });
+});

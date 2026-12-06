@@ -100,6 +100,11 @@ export class ExpressionFollower {
 
   constructor(private baseline: number, private timescales: { sectionSec: number; shortSec: number } = EXPRESSION_TIMESCALES) {}
 
+  /** Still fading in or out (output not yet neutral). */
+  get active(): boolean {
+    return this.gain > 0.01;
+  }
+
   reset(baseline: number) {
     this.baseline = baseline;
     this.primed = false;
