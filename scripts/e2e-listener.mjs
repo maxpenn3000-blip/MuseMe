@@ -26,6 +26,9 @@ await page.waitForFunction(() => window.__sonic && !document.querySelector('.boo
 check('pairing removed from the address bar', !page.url().includes('listener='), page.url());
 await page.waitForFunction(() => /analysing|listening/.test(document.querySelector('.listener-chip')?.textContent ?? ''), null, { timeout: 15000 });
 check('chip shows the listener hearing music', true, await page.locator('.listener-chip').textContent());
+await page.waitForTimeout(800);
+const meter = await page.evaluate(() => [...document.querySelectorAll('.lc-meter i')].map((e) => e.style.transform));
+check('chip meter moves with the PC audio', meter.length === 3 && meter.some((t) => t && t !== 'scaleY(0.15)'), meter.join(' '));
 await page.screenshot({ path: 'docs/screenshots/51-listener-chip.png' });
 
 // nothing playing here: the whole view follows the PC's audio
@@ -35,10 +38,10 @@ await page.waitForTimeout(2500);
 const g = await page.evaluate(() => window.__sonic.modulation());
 check('live atmosphere actually modulates', g.bass + g.ripple + g.pulse > 0.05, JSON.stringify(g));
 
-// play a demo song: the landscape should follow measured audio
+// play a demo song: the whole view keeps following the measured audio
 await page.evaluate(() => window.__sonic.play('glasshouse-summer'));
-await page.waitForFunction(() => window.__sonic.measured(), null, { timeout: 8000 }).catch(() => {});
-check('expression follows measured audio while playing', await page.evaluate(() => window.__sonic.measured()));
+await page.waitForTimeout(1500);
+check('expression follows measured audio while a song plays', await page.evaluate(() => window.__sonic.measured()));
 const m = await page.evaluate(() => window.__sonic.modulation());
 check('modulation stays bounded', Math.abs(m.lightness) <= 0.05 && m.chroma >= 0.9 && m.chroma <= 1.12, JSON.stringify(m));
 

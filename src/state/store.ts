@@ -197,6 +197,22 @@ function recomputeDerived(patch: Partial<AppState> = {}): Partial<AppState> {
 
 // ── lifecycle ─────────────────────────────────────────────────────────────
 
+const USER_LAYOUT_KEY = 'sonic-landscape:user-layout:v2';
+function readFlag(k: string) {
+  try {
+    return localStorage.getItem(k) === '1';
+  } catch {
+    return true;
+  }
+}
+function writeFlag(k: string) {
+  try {
+    localStorage.setItem(k, '1');
+  } catch {
+    /* private mode: try again next time */
+  }
+}
+
 export async function boot() {
   set({ status: 'loading', error: null });
   try {
@@ -204,9 +220,17 @@ export async function boot() {
     const userTracks = loadUserTracks();
     const catalog = composeCatalog(userTracks);
     const snap = loadLibrary();
-    const pinned = new Map(snap.entries.map((e) => [e.trackId, e.coords]));
+    // Layout v2 gives your own songs more room: place them once more, then pin again.
+    const relayout = !readFlag(USER_LAYOUT_KEY);
+    const isOwn = (id: TrackId) => id.startsWith('yt:');
+    const pinned = new Map(snap.entries.filter((e) => !(relayout && isOwn(e.trackId))).map((e) => [e.trackId, e.coords]));
     const index = new CatalogIndex(catalog, pinned);
     let library = snap.entries.filter((e) => catalog.tracks.has(e.trackId));
+    if (relayout) {
+      library = library.map((e) => (isOwn(e.trackId) ? { ...e, coords: { ...index.coords(e.trackId)! } } : e));
+      if (snap.initialized) saveLibrary(library);
+      writeFlag(USER_LAYOUT_KEY);
+    }
     if (!snap.initialized) {
       // First launch: seed a demo library so the personal landscape isn't empty.
       library = STARTER_LIBRARY.map((id, i) => entryFor(index, id, Date.now() - (STARTER_LIBRARY.length - i) * 60000));

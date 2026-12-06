@@ -8,7 +8,7 @@ import { PITCH_CLASSES } from '../data/types';
 import { computeFingerprint } from './fingerprint';
 import { nearestNeighborhood, UNANALYSED_HARBOUR, type Neighborhood } from './neighborhoods';
 import { RelationshipGraph } from './relationships';
-import { projectAnalysis, SpatialIndex } from './spatial';
+import { projectAnalysis, SpatialIndex, USER_SPACING } from './spatial';
 
 export interface TrackView {
   track: Track;
@@ -56,7 +56,8 @@ export class CatalogIndex {
     const track = this.catalog.tracks.get(id)!;
     const analysis = this.catalog.analyses.get(id)!;
     const fingerprint = computeFingerprint(analysis);
-    const p = this.spatial.place(id, analysis.source === 'none' ? UNANALYSED_HARBOUR.anchor : projectAnalysis(analysis));
+    const own = track.providers.some((pr) => pr.provider === 'youtube');
+    const p = this.spatial.place(id, analysis.source === 'none' ? UNANALYSED_HARBOUR.anchor : projectAnalysis(analysis), own ? USER_SPACING : undefined);
     const artistName = track.artistIds.map((a) => this.catalog.artists.get(a)?.name ?? 'Unknown artist').join(', ');
     const albumTitle = this.catalog.albums.get(track.albumId)?.title ?? '';
     const vLabel = track.version.label ?? '';

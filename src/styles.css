@@ -526,3 +526,6 @@ details.small summary { cursor: pointer; }
 @media (prefers-reduced-motion: reduce) { .listener-chip.tone-busy .lc-dot { animation: none; } }
 .app.immersive .listener-chip, .app.np-open .listener-chip { display: none; }
 @media (max-width: 760px) { .listener-chip { top: calc(env(safe-area-inset-top, 0px) + 108px); } }
+.listener-chip .lc-meter { display: inline-flex; align-items: flex-end; gap: 2px; height: 11px; margin-left: 2px; }
+.listener-chip .lc-meter i { display: block; width: 3px; height: 11px; border-radius: 1px; background: #b4a8ff; transform-origin: bottom; transform: scaleY(0.15); transition: transform 60ms linear; }
+.warn-text { color: #f0c27a; }

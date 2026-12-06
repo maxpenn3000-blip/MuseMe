@@ -150,6 +150,11 @@ export function forgetListener() {
   set({ paired: false, conn: 'off', status: null, lastTrack: null, error: null });
 }
 
+/** Latest live frame (≤ 1 s old) whatever the listener's state: for the meter. */
+export function latestLive(): LiveAtmosphere | null {
+  return live && performance.now() - liveAt < 1000 ? live : null;
+}
+
 /** Live frame if one arrived in the last half second and the listener hears music. */
 export function liveAtmosphere(): LiveAtmosphere | null {
   if (!live || performance.now() - liveAt > 500) return null;

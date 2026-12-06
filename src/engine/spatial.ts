@@ -15,6 +15,8 @@ import { tempoNorm } from './fingerprint';
 
 export const WORLD_SCALE = 12;
 export const MIN_SPACING = 0.46;
+/** Songs you add yourself keep more room around them, so each reads as its own place. */
+export const USER_SPACING = 1.5;
 
 export function projectAnalysis(a: AudioAnalysis): Point {
   const minor = a.mode === 'minor' ? 1 : 0;
@@ -74,13 +76,14 @@ export class SpatialIndex {
     else this.grid.set(k, [id]);
   }
 
-  private nearestConflict(p: Point): Point | null {
+  private nearestConflict(p: Point, minDist: number): Point | null {
     const cx = Math.floor(p.x / this.spacing);
     const cy = Math.floor(p.y / this.spacing);
+    const r = Math.max(1, Math.ceil(minDist / this.spacing));
     let best: Point | null = null;
-    let bestD = this.spacing;
-    for (let dx = -1; dx <= 1; dx++)
-      for (let dy = -1; dy <= 1; dy++) {
+    let bestD = minDist;
+    for (let dx = -r; dx <= r; dx++)
+      for (let dy = -r; dy <= r; dy++) {
         const bucket = this.grid.get(`${cx + dx},${cy + dy}`);
         if (!bucket) continue;
         for (const id of bucket) {
@@ -95,13 +98,14 @@ export class SpatialIndex {
     return best;
   }
 
-  place(id: TrackId, ideal: Point): Point {
+  place(id: TrackId, ideal: Point, minDist = this.spacing): Point {
     const existing = this.coords.get(id);
     if (existing) return existing;
     let p = { ...ideal };
     const h = hashString(id);
-    for (let iter = 0; iter < 40; iter++) {
-      const q = this.nearestConflict(p);
+    const iters = minDist > this.spacing ? 120 : 40;
+    for (let iter = 0; iter < iters; iter++) {
+      const q = this.nearestConflict(p, minDist);
       if (!q) break;
       let dx = p.x - q.x;
       let dy = p.y - q.y;
@@ -113,7 +117,7 @@ export class SpatialIndex {
         dy = Math.sin(ang);
         d = 1;
       }
-      const push = this.spacing - d + 0.01;
+      const push = minDist - d + 0.01;
       // slight deterministic rotation avoids ping-ponging between two neighbours
       const rot = ((h >> (iter % 16)) & 1 ? 1 : -1) * 0.35;
       const ux = dx / d;
