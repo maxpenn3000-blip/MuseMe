@@ -4,7 +4,7 @@ A music app where **the gradient is the interface**. Every track gets a musical
 fingerprint; fingerprints become colour, texture, motion and a stable place in a
 continuous, zoomable landscape. You explore music by moving through it.
 
-- **Discover** — the wider (simulated) music universe.
+- **Discover** — about 1,500 real, popular songs (ListenBrainz), each placed by measured features (AcousticBrainz). See [docs/DISCOVER.md](docs/DISCOVER.md).
 - **My Library** — your personal universe; its gradient is generated only from what you add.
 - **My Mood** — a lens that highlights matching regions without moving anything.
 - **Search** connects the worlds.
@@ -79,10 +79,9 @@ moods (`late night`), characteristics (`dark`, `fast`, `instrumental`), tempo
 | Area | Status |
 | --- | --- |
 | Songs you add from YouTube | **Real** — played by YouTube's own player (needs your API key); metadata from YouTube |
-| Their audio features | **Real** AcousticBrainz measurements when found (data ends 2022); emotion is **estimated** from them with stated, low confidence; otherwise shown grey as "not analysed" |
-| Demo catalog: artists, titles, albums, artwork, popularity | **Simulated** (all fictional; 60 hand-authored + 110 generated tracks) |
-| Audio analysis (key, BPM, chords, energy, timbre…) | **Simulated** values, in the shape a real analysis pipeline would produce |
-| Playback | **Simulated** — a timer advances progress; **no audio plays**. Labelled in the player. Some tracks intentionally have “no preview”. |
+| Their audio features | **Real** AcousticBrainz measurements when found (data ends 2022), or **measured on your PC** by Sonic Listener when you play the song; emotion is **estimated** from them with stated, low confidence; otherwise grey as "not analysed" |
+| Discover songs | **Real**: popular recordings from ListenBrainz, measured features from AcousticBrainz (up to 2022); played from YouTube once found. The fictional demo catalog is only used with `?demo` (tests) |
+| Demo catalog (`?demo` only) | **Simulated**: fictional songs, analysis and timer playback (no audio), kept for tests |
 | Fingerprint → colour / texture / motion / position | Real engine (emotion-first OKLCH model, residualised acoustic refinements, gamut mapping). Its inputs are simulated; its weights are untested starting points — see docs/RESEARCH.md |
 | Playback-driven visuals (waves, ripples, pulses) | Real smoothing and bounds. With Sonic Listener connected and hearing music: **measured** from your PC's audio. Otherwise **simulated** from the analysis |
 | Sonic Listener (Windows) | **Real** loopback analysis on your PC (Essentia.js key/tempo, own DSP for bands, brightness, music detection). Song identification **not yet** |

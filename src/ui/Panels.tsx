@@ -1,3 +1,4 @@
+import { demoMode } from '../services/catalogProvider';
 import { ListenerSection } from './ListenerChip';
 import { useMemo, useState } from 'react';
 import { MOODS, MOOD_BY_ID, MOOD_MATCH } from '../engine/moods';
@@ -306,15 +307,19 @@ export function SettingsPanel({ rendererKind }: { rendererKind: string }) {
         <div className="section">
           <h3>Library</h3>
           <div className="row-btns">
-            <button className="pill-btn" onClick={() => { resetDemoLibrary(false); setPanel(null); }}>Reset demo library</button>
+            {demoMode() && <button className="pill-btn" onClick={() => { resetDemoLibrary(false); setPanel(null); }}>Reset demo library</button>}
             <button className="pill-btn" onClick={() => { resetDemoLibrary(true); setPanel(null); }}>Clear library</button>
           </div>
         </div>
         <div className="section">
           <h3>What’s real in this prototype</h3>
           <ul className="honesty">
-            <li><strong>Simulated:</strong> the demo catalog (its artists, titles, artwork), its audio analysis, popularity and playback (a timer — no sound).</li>
-            <li><strong>Real:</strong> songs you add from YouTube (played by YouTube’s own player), their measured features from AcousticBrainz when a match exists, the fingerprint → colour/position engine, search, library persistence (on this device), mood scoring, recommendations, lineage graph, the gradient renderer ({rendererKind}).</li>
+            {demoMode() ? (
+              <li><strong>Demo mode:</strong> the demo catalog (its artists, titles, artwork), its audio analysis, popularity and playback (a timer — no sound) are simulated.</li>
+            ) : (
+              <li><strong>Discover:</strong> real popular songs (ListenBrainz listening statistics) placed by measured features (AcousticBrainz, which stopped collecting in 2022, so newer songs aren’t in Discover yet). Each plays from YouTube once it’s found there.</li>
+            )}
+            <li><strong>Real:</strong> songs you add from YouTube (played by YouTube’s own player), their measured features from AcousticBrainz or from your PC (Sonic Listener), the fingerprint → colour/position engine, search, library persistence (on this device), mood scoring, recommendations, the gradient renderer ({rendererKind}).</li>
             <li><strong>Estimated:</strong> the emotion behind each colour — even for real songs it’s inferred from measurements, with low confidence for valence.</li>
             <li><strong>Not connected:</strong> Musi (it has no way to export), Apple Music, Spotify, weather, screen time.</li>
           </ul>

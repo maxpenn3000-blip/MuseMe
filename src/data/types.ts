@@ -92,7 +92,7 @@ export const PITCH_CLASSES = ['C', 'C♯', 'D', 'E♭', 'E', 'F', 'F♯', 'G', '
  */
 export interface AudioAnalysis {
   trackId: TrackId;
-  source: 'simulated' | 'provider' | 'analyzed' | 'acousticbrainz' | 'none';
+  source: 'simulated' | 'provider' | 'analyzed' | 'acousticbrainz' | 'measured' | 'none';
   /**
    * Direct perceived-emotion estimates with confidence (0..1), when the
    * source provides a better route than the simulated fields. If absent,
@@ -134,6 +134,15 @@ export type AnalysisProvenance =
       /** How the YouTube title was matched in MusicBrainz. */
       matched: { title: string; artist: string; score: number };
       fetchedAt: number;
+    }
+  | {
+      kind: 'listener';
+      /** When Sonic Listener started measuring this song on your PC (ms epoch). */
+      measuredAt: number;
+      durationSec: number;
+      bpmConfidence: number;
+      keyConfidence: number;
+      method: string;
     }
   | { kind: 'none'; reason: string; fetchedAt: number };
 

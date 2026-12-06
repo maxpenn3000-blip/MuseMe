@@ -185,7 +185,7 @@ export function NowPlaying() {
           </div>
 
           <p className="np-sim" role="note">
-            {p.notice ? p.notice : yt ? <>Playing from <YouTubeBadge /> in its own player. Colours come from estimated features, not this audio.</> : 'Simulated playback — progress is a timer, no audio is streaming'}
+            {p.notice ? p.notice : yt ? <>Playing from <YouTubeBadge /> in its own player. Colour comes from measurements of this song; with Sonic Listener connected, the landscape follows this audio.</> : 'Simulated playback — progress is a timer, no audio is streaming'}
           </p>
 
           <div className="np-progress">

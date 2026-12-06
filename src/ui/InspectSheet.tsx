@@ -33,6 +33,8 @@ function Meter({ label, value }: { label: string; value: number }) {
   );
 }
 
+const KEY_NAMES = ['C', 'C♯', 'D', 'E♭', 'E', 'F', 'F♯', 'G', 'A♭', 'A', 'B♭', 'B'];
+
 function Provenance({ id, a }: { id: string; a: AudioAnalysis }) {
   const rec = useStore((s) => s.userTracks.find((r) => r.id === id));
   const busy = useStore((s) => s.imports.some((i) => i.trackId === id && i.status === 'analysing'));
@@ -58,9 +60,23 @@ function Provenance({ id, a }: { id: string; a: AudioAnalysis }) {
             </>
           )}
         </p>
+      ) : p?.kind === 'listener' ? (
+        <p className="small">
+          Measured on your PC by Sonic Listener while it played here ({p.durationSec} s, {new Date(p.measuredAt).toLocaleDateString()}): tempo{' '}
+          {Math.round(a.bpm)} BPM (confidence {pct(p.bpmConfidence)}) and key {KEY_NAMES[a.key]} {a.mode} (confidence {pct(p.keyConfidence)}), plus brightness and
+          band balance. Energy and mood are estimated from those
+          {a.affect ? ` — arousal ${pct(a.affect.arousal)}, valence ${pct(a.affect.valence)} (low confidence, so the colour is softer)` : ''}. Playing the
+          song longer refines it.
+        </p>
       ) : (
         <p className="small">
-          Not analysed: {p?.kind === 'none' ? p.reason.replace(/\.$/, '') : 'no analysis yet'}. It sits in “Not yet analysed”, coloured grey, rather than being given an invented colour.
+          Not analysed yet{p?.kind === 'none' ? ` (${p.reason.replace(/\.$/, '')})` : ''}. With Sonic Listener connected, play it here for about a minute
+          and it gets measured, coloured and placed. Until then it sits in “Not yet analysed”, grey, rather than being given an invented colour.
+        </p>
+      )}
+      {rec.measured && a.source !== 'measured' && (
+        <p className="muted small">
+          Also measured on your PC: {Math.round(rec.measured.bpm)} BPM, {KEY_NAMES[rec.measured.key]} {rec.measured.mode}. The AcousticBrainz data is kept for the colour.
         </p>
       )}
       <p className="muted small">
@@ -189,7 +205,7 @@ export function InspectSheet() {
           </div>
           <p className="muted small">Strongest moods: {moods.map((m) => `${m.m.label} ${Math.round(m.s * 100)}%`).join(' · ')}</p>
           <p className="provenance">
-            Analysis source: {a.source === 'simulated' ? 'simulated (no audio was analysed)' : a.source === 'acousticbrainz' ? 'AcousticBrainz measurements; valence, danceability, warmth etc. are estimates derived from them' : a.source}
+            Analysis source: {a.source === 'simulated' ? 'simulated (no audio was analysed)' : a.source === 'acousticbrainz' ? 'AcousticBrainz measurements; valence, danceability, warmth etc. are estimates derived from them' : a.source === 'measured' ? 'measured on your PC by Sonic Listener (tempo, key, brightness, band balance); energy and mood are estimates derived from them' : a.source}
           </p>
         </div>}
 
@@ -243,7 +259,9 @@ export function InspectSheet() {
         </div>}
         <p className="provenance">
           {yt
-            ? `Provider: YouTube · video ${v.track.providers[0].externalId} · played in YouTube’s own player.`
+            ? v.track.providers[0].externalId
+              ? `Provider: YouTube · video ${v.track.providers[0].externalId} · played in YouTube’s own player.`
+              : `Real song from ListenBrainz (popularity) and AcousticBrainz (measured features) · found on YouTube the first time you play it · played in YouTube’s own player.`
             : `Provider: Simulated catalog · ref ${v.track.providers[0].externalId} · playback is simulated (no audio).`}
         </p>
       </div>

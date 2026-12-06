@@ -9,12 +9,14 @@ import type { LibraryEntry, MoodId, TrackId, WorldId } from '../data/types';
 import { MOOD_BY_ID, moodPath, moodScore } from '../engine/moods';
 import { recommend, type Recommendation } from '../engine/recommend';
 import { CatalogIndex } from '../engine/world';
-import { simulatedProvider } from '../services/catalogProvider';
+import { demoMode, realDiscoverProvider, simulatedProvider } from '../services/catalogProvider';
 import { dayPhase, type DayPhase } from '../services/context';
 import { loadLibrary, loadLikes, loadPlaylistsRaw, loadSettings, saveLibrary, saveLikes, savePlaylists, saveSettings } from '../services/libraryRepo';
 import { addTracks, createPlaylist, moveTrack, removeAt, renamePlaylist, sanitizePlaylists, type AddResult, type Playlist } from '../engine/playlists';
 import { cycleRepeat, makeQueue, nextIndex, prevIndex, setShuffle, type QueueState, type RepeatMode } from '../engine/queue';
-import type { Catalog } from '../data/types';
+import type { AudioAnalysis, Catalog } from '../data/types';
+import { betterMeasurement } from '../services/measuredAnalysis';
+import type { Population } from '../engine/calibration';
 import { analyseSong, unanalysed } from '../services/acousticbrainz';
 import { isYouTubeTrack, loadUserTracks, mergeUserTracks, saveUserTracks, staleRecords, trackIdForVideo, type UserTrackRecord } from '../services/userTracks';
 import { METADATA_MAX_AGE_MS, oEmbed, parseMusicTitle, parseYouTubeLinks, playlistVideoIds, videosDetails, YouTubeError, type YouTubeVideo } from '../services/youtube';
@@ -216,7 +218,18 @@ function writeFlag(k: string) {
 export async function boot() {
   set({ status: 'loading', error: null });
   try {
-    baseCatalog = await simulatedProvider.load();
+    const demo = demoMode();
+    if (demo) baseCatalog = await simulatedProvider.load();
+    else
+      try {
+        const real = (await realDiscoverProvider.load()) as Catalog & { population?: Population | null };
+        baseCatalog = real;
+        basePopulation = real.population ?? null;
+      } catch (e) {
+        // never strand the app: fall back to an empty Discover with an explanation
+        baseCatalog = { tracks: new Map(), artists: new Map(), albums: new Map(), analyses: new Map(), relationships: [], order: [] };
+        queueMicrotask(() => toast(`Discover couldn’t load: ${e instanceof Error ? e.message : String(e)}`));
+      }
     const userTracks = loadUserTracks();
     const catalog = composeCatalog(userTracks);
     const snap = loadLibrary();
@@ -231,8 +244,8 @@ export async function boot() {
       if (snap.initialized) saveLibrary(library);
       writeFlag(USER_LAYOUT_KEY);
     }
-    if (!snap.initialized) {
-      // First launch: seed a demo library so the personal landscape isn't empty.
+    if (!snap.initialized && demo) {
+      // Demo mode, first launch: seed a demo library so the personal landscape isn't empty.
       library = STARTER_LIBRARY.map((id, i) => entryFor(index, id, Date.now() - (STARTER_LIBRARY.length - i) * 60000));
       saveLibrary(library);
     }
@@ -250,6 +263,8 @@ export async function boot() {
 // ── real music (YouTube + AcousticBrainz) ─────────────────────────────────
 
 let baseCatalog: Catalog | null = null;
+/** Real Discover songs: what measured values are ranked against (engine/calibration.ts). */
+let basePopulation: Population | null = null;
 
 /** The simulated catalog plus the user's own songs, in a stable order. */
 function composeCatalog(userTracks: UserTrackRecord[]): Catalog {
@@ -262,7 +277,7 @@ function composeCatalog(userTracks: UserTrackRecord[]): Catalog {
     relationships: b.relationships,
     order: [...b.order],
   };
-  return mergeUserTracks(c, userTracks);
+  return mergeUserTracks(c, userTracks, basePopulation);
 }
 
 /**
@@ -382,8 +397,10 @@ async function analyseRecord(id: TrackId) {
   const analysis = await analyseSong(id, r.title, r.artist);
   const now = state.userTracks.find((x) => x.id === id);
   if (!now) return; // removed meanwhile
+  // never replace a measurement from your PC with "unanalysed"
+  const use = analysis.source === 'none' && now.measured ? now.measured : analysis;
   rebuildWith(
-    state.userTracks.map((x) => (x.id === id ? { ...x, analysis, status: 'ready' as const } : x)),
+    state.userTracks.map((x) => (x.id === id ? { ...x, analysis: use, status: 'ready' as const } : x)),
     [id],
   );
   const ok = analysis.source !== 'none';
@@ -400,6 +417,28 @@ export async function retryAnalysis(id: TrackId, edit?: { title: string; artist:
   if (edit) rebuildWith(state.userTracks.map((x) => (x.id === id ? { ...x, title: edit.title.trim() || x.title, artist: edit.artist.trim() || x.artist } : x)));
   set({ imports: [{ key: 'v:' + r.video.videoId, label: `${edit?.title ?? r.title} — ${edit?.artist ?? r.artist}`, status: 'analysing', trackId: id }, ...state.imports.filter((i) => i.key !== 'v:' + r.video.videoId)] });
   await analyseRecord(id);
+}
+
+/**
+ * Sonic Listener measured a song you played here. Grey (unanalysed) songs
+ * take the measurement as their analysis and move to their place; songs with
+ * AcousticBrainz data keep it and store the measurement alongside.
+ * Returns what happened, for tests and the toast.
+ */
+export function applyMeasurement(id: TrackId, measured: AudioAnalysis): 'placed' | 'refined' | 'kept' | 'ignored' {
+  const r = state.userTracks.find((x) => x.id === id);
+  if (!r || r.status === 'pending' || !betterMeasurement(r.measured, measured)) return 'ignored';
+  const takes = r.analysis.source === 'none' || r.analysis.source === 'measured';
+  const outcome = !takes ? 'kept' : r.analysis.source === 'none' ? 'placed' : 'refined';
+  rebuildWith(
+    state.userTracks.map((x) => (x.id === id ? { ...x, measured, analysis: takes ? measured : x.analysis } : x)),
+    takes ? [id] : [],
+  );
+  const names = ['C', 'C♯', 'D', 'E♭', 'E', 'F', 'F♯', 'G', 'A♭', 'A', 'B♭', 'B'];
+  const what = `${Math.round(measured.bpm)} BPM · ${names[measured.key]} ${measured.mode}`;
+  if (outcome === 'placed') toast(`Measured “${r.title}” on your PC (${what}) — it now has its own colour and place`, { label: 'Show', run: () => focusTrack(id) });
+  else if (outcome === 'refined') toast(`Updated “${r.title}” with a longer measurement (${what})`);
+  return outcome;
 }
 
 /** Forget a YouTube song completely (library, playlists, likes, stored metadata). */

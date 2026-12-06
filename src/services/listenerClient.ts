@@ -35,6 +35,13 @@ let ws: WebSocket | null = null;
 let retry = 0;
 let retryTimer: number | undefined;
 const listeners = new Set<() => void>();
+const summaryListeners = new Set<(s: TrackSummary, finished: boolean) => void>();
+
+/** Song measurements from the listener: ongoing (from status) and finished sessions. */
+export function onSummary(cb: (s: TrackSummary, finished: boolean) => void): () => void {
+  summaryListeners.add(cb);
+  return () => summaryListeners.delete(cb);
+}
 
 function set(patch: Partial<ListenerView>) {
   view = { ...view, ...patch };
@@ -59,7 +66,10 @@ function loadPairing(): Pairing | null {
 }
 
 /** Call once at start-up: picks up a pairing link and connects if paired. */
+let started_ = false;
 export function initListener() {
+  if (started_) return;
+  started_ = true;
   if (typeof window === 'undefined') return;
   const takePairing = () => {
     const fromUrl = parsePairing(window.location.hash);
@@ -118,8 +128,13 @@ function connect(p: Pairing) {
     if (msg.type === 'live') {
       live = msg.live;
       liveAt = performance.now();
-    } else if (msg.type === 'status') set({ status: msg.status });
-    else if (msg.type === 'track') set({ lastTrack: msg.track });
+    } else if (msg.type === 'status') {
+      set({ status: msg.status });
+      if (msg.status.current) summaryListeners.forEach((l) => l(msg.status.current!, false));
+    } else if (msg.type === 'track') {
+      set({ lastTrack: msg.track });
+      summaryListeners.forEach((l) => l(msg.track, true));
+    }
   };
   sock.onclose = () => {
     if (ws !== sock) return;

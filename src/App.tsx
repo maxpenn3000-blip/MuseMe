@@ -4,6 +4,7 @@ import { boot, openSearch, setPanel, startClock, inspect, useStore, getState, su
 import { YouTubeHost } from './ui/YouTubeHost';
 import { ListenerChip } from './ui/ListenerChip';
 import { initListener } from './services/listenerClient';
+import { initListenerLearning } from './services/listenerLearning';
 import { NowPlaying } from './ui/NowPlaying';
 import { Immersive } from './ui/Immersive';
 import { AddToPlaylistDialog, PlaylistsSheet } from './ui/Playlists';
@@ -30,6 +31,7 @@ export function App() {
     boot();
     startClock();
     initListener();
+    initListenerLearning();
     // Now Playing: remember the exact landscape view and restore it on return.
     let saved: CameraState | null = null;
     let wasOpen = false;
