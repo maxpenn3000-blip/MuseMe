@@ -525,3 +525,4 @@ details.small summary { cursor: pointer; }
 @keyframes lc-pulse { 50% { opacity: 0.35; } }
 @media (prefers-reduced-motion: reduce) { .listener-chip.tone-busy .lc-dot { animation: none; } }
 .app.immersive .listener-chip, .app.np-open .listener-chip { display: none; }
+@media (max-width: 760px) { .listener-chip { top: calc(env(safe-area-inset-top, 0px) + 108px); } }

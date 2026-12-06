@@ -97,7 +97,7 @@ uniform vec2 uRes;
 uniform float uPreserve;
 uniform vec4 uPlay;   // xy: uv of playing track, z: radius (uv, y-scaled), w: amount
 uniform vec3 uModLCH; // lightness delta, chroma scale, hue degrees
-uniform vec3 uModFx;  // bass, ripple, pulse
+uniform vec4 uModFx;  // bass, ripple, pulse, gain (1 estimated, >1.5 measured)
 out vec4 outColor;
 
 // ── 2D simplex noise (Gustavson / McEwan, public domain) ──
@@ -191,8 +191,11 @@ void main() {
   vec2 warp = warp2(vUv * aspect * 2.2, uTime * (0.3 + motion * 0.7)) * amp;
   // bass → broad, slow radial waves; highs → fine ripples (bounded)
   vec2 dir = dist > 1e-4 ? dp / dist : vec2(0.0);
-  warp += dir * sin(dist * 18.0 - uTime * 2.2) * 0.010 * uModFx.x * infl * uAnimate;
-  warp += vec2(snoise(vUv * aspect * 38.0 + uTime * 1.4), snoise(vUv * aspect * 38.0 - uTime * 1.2)) * 0.0025 * uModFx.y * infl * uAnimate;
+  warp += dir * sin(dist * 18.0 - uTime * 2.2) * 0.010 * uModFx.w * uModFx.x * infl * uAnimate;
+  warp += vec2(snoise(vUv * aspect * 38.0 + uTime * 1.4), snoise(vUv * aspect * 38.0 - uTime * 1.2)) * 0.0025 * uModFx.w * uModFx.y * infl * uAnimate;
+  // measured audio only (gain > 1): the view breathes with the bass
+  float live = step(1.5, uModFx.w);
+  warp += (vUv - 0.5) * (-0.07 * live * uModFx.x * infl * uAnimate);
   vec2 uv = vUv + warp;
 
   vec4 A = texture(uA, uv);
@@ -219,6 +222,9 @@ void main() {
 
   // playback expression: bounded lightness / chroma / hue modulation + pulse
   lab.x += (uModLCH.x + uModFx.z * 0.025) * infl;
+  // measured audio: beats lift the light, bass deepens the colour (bounded: ≤ +0.09 L, ≤ ×1.15 chroma)
+  lab.x += 0.09 * live * uModFx.z * infl * uAnimate;
+  lab.yz *= 1.0 + 0.15 * live * uModFx.x * infl * uAnimate;
   lab.yz = rot(uModLCH.z * infl) * lab.yz * mix(1.0, uModLCH.y, infl);
 
   float cover = 1.0 - exp(-W * 2.2);
@@ -472,7 +478,7 @@ export class WebGLGradientRenderer implements FieldRenderer {
       gl.uniform4f(this.uResolve.uPlay, ux, uy, (pl.radius * c.scale) / this.cssH, pl.amount);
     } else gl.uniform4f(this.uResolve.uPlay, 0, 0, 0.1, 0);
     gl.uniform3f(this.uResolve.uModLCH, pl.lightness, pl.chroma, pl.hueDeg);
-    gl.uniform3f(this.uResolve.uModFx, pl.bass, pl.ripple, pl.pulse);
+    gl.uniform4f(this.uResolve.uModFx, pl.bass, pl.ripple, pl.pulse, Math.min(3, Math.max(0, pl.fxGain)));
     gl.bindVertexArray(this.quadVao);
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
     gl.bindVertexArray(null);

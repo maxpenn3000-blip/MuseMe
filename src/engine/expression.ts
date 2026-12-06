@@ -98,7 +98,7 @@ export class ExpressionFollower {
   /** 0..1 fade so play/pause never pops. */
   private gain = 0;
 
-  constructor(private baseline: number, private timescales = EXPRESSION_TIMESCALES) {}
+  constructor(private baseline: number, private timescales: { sectionSec: number; shortSec: number } = EXPRESSION_TIMESCALES) {}
 
   reset(baseline: number) {
     this.baseline = baseline;
