@@ -194,7 +194,7 @@ export function SearchSheet() {
             )}
             {result.hits.length === 0 ? (
               <div className="empty-results">
-                <p>No matches in {scope === 'library' ? 'My Library' : 'the simulated catalog'}.</p>
+                <p>No matches in {scope === 'library' ? 'My Library' : 'Discover'}.</p>
                 {scope === 'library' && (
                   <button className="text-btn" onClick={() => setSearch({ scope: 'discover' })}>
                     Search Discover instead
@@ -232,7 +232,7 @@ export function SearchSheet() {
         )}
         <YouTubeResults query={debounced} submitNonce={submitNonce} />
         <p className="provenance">
-          Discover is a simulated demo catalog. YouTube songs play in YouTube’s own player; their colour comes from AcousticBrainz measurements when the song is found there.
+          Discover holds real popular songs (ListenBrainz) placed by measured features (AcousticBrainz). Songs play in YouTube’s own player; your own songs get their colour from AcousticBrainz or from Sonic Listener on your PC.
         </p>
       </div>
     </section>

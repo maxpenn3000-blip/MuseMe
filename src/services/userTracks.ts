@@ -11,6 +11,7 @@ import { hashString } from '../data/rng';
 import { normalize } from '../engine/world';
 import type { YouTubeVideo } from './youtube';
 import type { KV } from './libraryRepo';
+import { calibrate, type Population } from '../engine/calibration';
 
 export const USER_TRACKS_KEY = 'sonic-landscape:youtube-tracks:v1';
 
@@ -21,6 +22,8 @@ export interface UserTrackRecord {
   artist: string;
   title: string;
   analysis: AudioAnalysis;
+  /** Sonic Listener's measurement, kept even when another source is used for colour. */
+  measured?: AudioAnalysis;
   addedAt: number;
   /** 'pending' while the analysis is being looked up. */
   status: 'pending' | 'ready';
@@ -64,7 +67,7 @@ export function staleRecords(tracks: UserTrackRecord[], maxAgeMs: number, now = 
 }
 
 /** Add user tracks to a catalog (mutates and returns it). Order is preserved, so coordinates stay stable. */
-export function mergeUserTracks(catalog: Catalog, records: UserTrackRecord[]): Catalog {
+export function mergeUserTracks(catalog: Catalog, records: UserTrackRecord[], population: Population | null = null): Catalog {
   for (const r of records) {
     if (catalog.tracks.has(r.id)) continue;
     const artistId = 'yta:' + (normalize(r.artist) || 'unknown');
@@ -99,7 +102,7 @@ export function mergeUserTracks(catalog: Catalog, records: UserTrackRecord[]): C
       simulated: false,
     };
     catalog.tracks.set(r.id, track);
-    catalog.analyses.set(r.id, r.analysis);
+    catalog.analyses.set(r.id, calibrate(r.analysis, population));
     catalog.order.push(r.id);
   }
   return catalog;

@@ -58,10 +58,16 @@ export function TrackRow({
             {preview.provider === 'youtube' ? (
               <>
                 <YouTubeBadge />
+                {v.analysis.source === 'measured' && (
+                  <>
+                    <span className="dot-sep">·</span>
+                    <span title="Measured on your PC by Sonic Listener">Measured</span>
+                  </>
+                )}
                 {v.analysis.source === 'none' && (
                   <>
                     <span className="dot-sep">·</span>
-                    <span className="unavail" title="No audio analysis was found for this song, so it is shown grey">Not analysed</span>
+                    <span className="unavail" title="No audio analysis yet, so it is shown grey. Play it here with Sonic Listener connected to measure it">Not analysed</span>
                   </>
                 )}
               </>

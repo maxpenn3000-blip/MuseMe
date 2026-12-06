@@ -20,6 +20,8 @@
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import { getState, subscribe, updateVideoMeta, useStore, ytReport } from '../state/store';
 import { isYouTubeTrack, videoIdOf } from '../services/userTracks';
+import { YouTubeError } from '../services/youtube';
+import { cachedDiscoverVideo, isDiscoverId, resolveDiscoverVideo } from '../services/discoverCatalog';
 import { videosDetails } from '../services/youtube';
 import { clampCentre, floatSize, settleTarget } from './floatGeometry';
 
@@ -80,6 +82,7 @@ export function YouTubeHost() {
   const playerRef = useRef<any>(null);
   const readyRef = useRef(false);
   const loadedRef = useRef<string | null>(null);
+  const resolvingRef = useRef<string | null>(null);
   const active = isYt && hasKey;
   const shown = active && !collapsed;
   const floating = shown && immersive;
@@ -264,7 +267,25 @@ export function YouTubeHost() {
     if (!p || !readyRef.current) return;
     const s = getState();
     const t = s.player.trackId ? s.index?.get(s.player.trackId)?.track : undefined;
-    const vid = isYouTubeTrack(t) ? videoIdOf(t) : null;
+    let vid = isYouTubeTrack(t) ? videoIdOf(t) || cachedDiscoverVideo(t!.id) : null;
+    // Discover songs: find the video on YouTube the first time one is played
+    if (isYouTubeTrack(t) && !vid && isDiscoverId(t!.id) && s.settings.youtubeApiKey.trim()) {
+      const id = t!.id;
+      const v = s.index?.get(id);
+      if (resolvingRef.current === id) return;
+      resolvingRef.current = id;
+      if (loadedRef.current) p.pauseVideo?.();
+      try {
+        const found = await resolveDiscoverVideo(id, t!.title, v?.artistName ?? '', s.settings.youtubeApiKey.trim());
+        if (!found) ytReport({ error: 'Couldn’t find this song on YouTube. Try another one.' });
+      } catch (e) {
+        ytReport({ error: e instanceof YouTubeError ? e.message : 'YouTube search failed.' });
+      } finally {
+        resolvingRef.current = null;
+      }
+      if (getState().player.trackId === id) void sync();
+      return;
+    }
     if (!vid || !s.settings.youtubeApiKey.trim()) {
       if (loadedRef.current) p.pauseVideo?.();
       return;

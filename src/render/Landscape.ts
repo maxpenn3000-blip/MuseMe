@@ -722,7 +722,7 @@ export class Landscape {
     if (s.lastAdded && t - s.lastAdded.at < 2200) {
       const sp = this.screen.get(s.lastAdded.id);
       if (sp) {
-        const k = (t - s.lastAdded.at) / 2200;
+        const k = Math.min(1, Math.max(0, (t - s.lastAdded.at) / 2200)); // the add can land after this frame began
         ctx.beginPath();
         ctx.arc(sp.x, sp.y, 10 + k * 90, 0, Math.PI * 2);
         ctx.strokeStyle = `rgba(255,255,255,${0.6 * (1 - k)})`;

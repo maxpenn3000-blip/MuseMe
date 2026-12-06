@@ -24,6 +24,8 @@ const browser = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=sw
 
 async function newPage(opts = {}) {
   const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 }, deviceScaleFactor: 1, ...opts });
+  // these checks use the fictional demo catalog (stable ids); real Discover has its own test
+  await ctx.addInitScript(() => localStorage.setItem('sonic-landscape:demo', '1'));
   const page = await ctx.newPage();
   const errors = [];
   page.on('pageerror', (e) => errors.push(e.message));
@@ -700,7 +702,7 @@ for (const [name, device] of [
   await page.evaluate((id) => window.__sonic.inspect('yt:' + id), VIDS.unknown);
   await settle(page, 400);
   const prov = await page.locator('.inspect-sheet').textContent();
-  check('YouTube: inspector explains why a song is not analysed', /Not analysed: No MusicBrainz recording matched/.test(prov), prov.slice(0, 120));
+  check('YouTube: inspector explains why a song is not analysed', /Not analysed yet \(No MusicBrainz recording matched/.test(prov) && /Sonic Listener/.test(prov), prov.slice(0, 120));
   await shot(page, '45-youtube-unanalysed-inspect');
   await page.getByRole('button', { name: 'Remove song' }).click();
   await settle(page, 300);
