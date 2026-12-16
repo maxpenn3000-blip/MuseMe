@@ -206,7 +206,7 @@ function recomputeDerived(patch: Partial<AppState> = {}): Partial<AppState> {
 
 // ── lifecycle ─────────────────────────────────────────────────────────────
 
-const USER_LAYOUT_KEY = 'sonic-landscape:user-layout:v2';
+const USER_LAYOUT_KEY = 'sonic-landscape:user-layout:v3';
 function readFlag(k: string) {
   try {
     return localStorage.getItem(k) === '1';
@@ -240,9 +240,9 @@ export async function boot() {
     const userTracks = loadUserTracks();
     const catalog = composeCatalog(userTracks);
     const snap = loadLibrary();
-    // Layout v2 gives your own songs more room: place them once more, then pin again.
+    // Layout v3 places songs by how they sound (the sound map): place your songs once more, then pin again.
     const relayout = !readFlag(USER_LAYOUT_KEY);
-    const isOwn = (id: TrackId) => id.startsWith('yt:');
+    const isOwn = (id: TrackId) => id.startsWith('yt:') || (!!catalog.soundMap && id.startsWith('lb:'));
     const pinned = new Map(snap.entries.filter((e) => !(relayout && isOwn(e.trackId))).map((e) => [e.trackId, e.coords]));
     const index = new CatalogIndex(catalog, pinned);
     let library = snap.entries.filter((e) => catalog.tracks.has(e.trackId));
@@ -283,6 +283,7 @@ function composeCatalog(userTracks: UserTrackRecord[]): Catalog {
     analyses: new Map(b.analyses),
     relationships: b.relationships,
     order: [...b.order],
+    soundMap: b.soundMap,
   };
   return mergeUserTracks(c, userTracks, basePopulation);
 }
@@ -593,6 +594,20 @@ async function maintainUserTracks() {
   for (const r of state.userTracks.filter((x) => x.status === 'pending')) await analyseRecord(r.id);
   // grey songs from before public tempo / key lookups existed: try them once
   for (const r of state.userTracks.filter((x) => x.analysis.source === 'none' && !x.facts && !x.measured)) await analyseRecord(r.id);
+  // songs matched before the sound map existed: fetch their full sound description once, so they sit among songs that sound alike
+  if (state.index?.catalog.soundMap)
+    for (const r of state.userTracks.filter((x) => x.analysis.source === 'acousticbrainz' && !x.analysis.embedding && !x.clip)) await refreshSoundDescription(r.id);
+}
+
+/** Quietly add the sound description to a song analysed before the sound map existed (and place it again). */
+async function refreshSoundDescription(id: TrackId) {
+  const r = state.userTracks.find((x) => x.id === id);
+  if (!r) return;
+  const a = await analyseSong(id, r.title, r.artist);
+  if (a.source !== 'acousticbrainz' || !a.embedding) return; // offline, or no longer matched: keep what it has
+  const now = state.userTracks.find((x) => x.id === id);
+  if (!now || now.analysis.source !== 'acousticbrainz') return;
+  rebuildWith(state.userTracks.map((x) => (x.id === id ? { ...x, analysis: { ...x.analysis, embedding: a.embedding } } : x)), [id]);
 }
 
 /** Update the stored YouTube metadata of a track (duration, Made-for-Kids). */

@@ -544,6 +544,9 @@ details.small summary { cursor: pointer; }
 .np-chapters ol { list-style: none; margin: 0 0 12px; padding: 0; max-height: 320px; overflow-y: auto; }
 .np-chapters li button { display: flex; gap: 12px; width: 100%; text-align: left; padding: 8px 10px; border-radius: 10px; color: rgba(255, 255, 255, 0.8); }
 .np-chapters li button:hover { background: rgba(255, 255, 255, 0.07); }
+.np-sim-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.np-sim-head h3 { margin-bottom: 8px; }
+.np-sim-head .chip { display: inline-flex; align-items: center; gap: 5px; min-height: 32px; }
 .np-chapters li.on button { background: rgba(255, 255, 255, 0.12); color: #fff; }
 .np-chapters .ch-time { font-variant-numeric: tabular-nums; color: rgba(255, 255, 255, 0.5); min-width: 52px; }
 .np-chapters .ch-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

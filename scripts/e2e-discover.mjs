@@ -49,6 +49,10 @@ check('Discover holds the real songs', Number(count) === file.songs.length, `${c
 const id = 'lb:' + song.id;
 const t = await page.evaluate((id) => window.__sonic.track(id), id);
 check('a Discover song is real and coloured from measurements', t?.source === 'acousticbrainz' && t.chroma > 0.01, JSON.stringify(t));
+check('Discover songs sit on the sound map (by how they sound)', Math.hypot(t.x - song.xy[0], t.y - song.xy[1]) < 1.5, `at ${t.x?.toFixed(2)},${t.y?.toFixed(2)} vs ${song.xy}`);
+check('the song’s region is a sound-map region', file.regions.some((r) => r.name === t.hoodName), t.hoodName);
+const labels = await page.locator('.hood-layer > *').allTextContents();
+check('region labels on the map name sound regions', labels.length > 0 && labels.every((l) => file.regions.some((r) => r.name === l) || l === 'Not yet analysed'), labels.join(' | '));
 check('no demo songs remain', (await page.evaluate(() => window.__sonic.track('glasshouse-summer'))) == null);
 check('first launch: My Library starts empty, not with demo songs', (await page.evaluate(() => window.__sonic.libraryCount())) === 0);
 await page.screenshot({ path: 'docs/screenshots/56-real-discover.png' });
@@ -66,6 +70,18 @@ await page.waitForFunction(() => window.__yt && window.__yt.state === 1, null, {
 const yt = await page.evaluate(() => window.__yt);
 check('first play searches YouTube once and plays the real recording (not karaoke)', searches === 1 && yt?.calls.some((c) => c[0] === 'load' && c[1] === 'realVideo01'), JSON.stringify(yt?.calls) + ` searches=${searches}`);
 await page.screenshot({ path: 'docs/screenshots/57-discover-playing.png' });
+
+// Now Playing: more sound-alikes, and play them all
+await page.getByRole('button', { name: /^Open Now Playing/ }).click();
+await page.waitForSelector('.np-sim-head', { timeout: 5000 }).catch(() => {});
+const simCount = await page.locator('.np-sim-head + .np-list > li').count();
+check('Now Playing lists 12 songs that sound similar', simCount >= 12, `${simCount}`);
+await page.getByRole('button', { name: /Play similar/ }).click();
+await page.waitForTimeout(400);
+const pl = await page.evaluate(() => window.__sonic.player());
+check('“Play similar” queues the song and its sound-alikes', pl.queue.length === 13 && pl.queue[0] === id, `queue=${pl.queue.length}`);
+await page.screenshot({ path: 'docs/screenshots/58-sounds-similar.png' });
+await page.keyboard.press('Escape');
 
 // second play: remembered, no new search
 await page.reload();

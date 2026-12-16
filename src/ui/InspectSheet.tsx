@@ -3,7 +3,6 @@ import { useMemo, useState } from 'react';
 import type { AudioAnalysis } from '../data/types';
 import { isYouTubeTrack } from '../services/userTracks';
 import { YouTubeBadge } from './YouTubeBadge';
-import { similarity } from '../engine/fingerprint';
 import { RELATION_LABEL } from '../engine/relationships';
 import {
   addToLibrary,
@@ -144,11 +143,7 @@ export function InspectSheet() {
     const v = index.get(id)!;
     const family = index.graph.family(id);
     const scopeIds = world === 'library' ? [...libraryIds] : index.allIds;
-    const similar = scopeIds
-      .filter((x) => x !== id)
-      .map((x) => ({ x, s: similarity(v.fingerprint.vector, index.get(x)!.fingerprint.vector) }))
-      .sort((a, b) => b.s - a.s)
-      .slice(0, 6);
+    const similar = index.soundsLike(id, 8, scopeIds).map((e) => ({ x: e.id, s: e.s }));
     const moods = MOODS.map((m) => ({ m, s: moodScore(m, v.analysis) }))
       .sort((a, b) => b.s - a.s)
       .slice(0, 3);

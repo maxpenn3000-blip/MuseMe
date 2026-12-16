@@ -67,10 +67,10 @@ export const UNANALYSED_HARBOUR: Neighborhood = {
 };
 NEIGHBORHOODS.push(UNANALYSED_HARBOUR);
 
-export function nearestNeighborhood(p: Point): Neighborhood {
-  let best = NEIGHBORHOODS[0];
+export function nearestNeighborhood(p: Point, hoods: Neighborhood[] = NEIGHBORHOODS): Neighborhood {
+  let best = hoods[0];
   let bestD = Infinity;
-  for (const n of NEIGHBORHOODS) {
+  for (const n of hoods) {
     const d = (n.anchor.x - p.x) ** 2 + (n.anchor.y - p.y) ** 2;
     if (d < bestD) {
       bestD = d;
@@ -87,12 +87,12 @@ export interface NeighborhoodInstance {
 }
 
 /** Group a set of placed tracks into neighbourhoods (for labels & mood). */
-export function groupNeighborhoods(coords: Map<TrackId, Point>, ids: Iterable<TrackId>): NeighborhoodInstance[] {
+export function groupNeighborhoods(coords: Map<TrackId, Point>, ids: Iterable<TrackId>, hoodAt: (p: Point) => Neighborhood = nearestNeighborhood): NeighborhoodInstance[] {
   const groups = new Map<string, NeighborhoodInstance>();
   for (const id of ids) {
     const p = coords.get(id);
     if (!p) continue;
-    const hood = nearestNeighborhood(p);
+    const hood = hoodAt(p);
     let g = groups.get(hood.id);
     if (!g) {
       g = { hood, centroid: { x: 0, y: 0 }, members: [] };

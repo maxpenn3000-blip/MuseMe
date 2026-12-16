@@ -10,7 +10,8 @@
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
     "e2e": "node scripts/e2e.mjs",
-    "build:discover": "esbuild scripts/build-discover.ts --bundle --platform=node --format=esm --outfile=node_modules/.cache/build-discover.mjs --log-level=warning && node node_modules/.cache/build-discover.mjs"
+    "build:discover": "esbuild scripts/build-discover.ts --bundle --platform=node --format=esm --outfile=node_modules/.cache/build-discover.mjs --log-level=warning && node node_modules/.cache/build-discover.mjs",
+    "build:discover-sound": "esbuild scripts/build-discover-sound.ts --bundle --platform=node --format=esm --outfile=node_modules/.cache/build-discover-sound.mjs --log-level=warning && node node_modules/.cache/build-discover-sound.mjs"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.22.0",

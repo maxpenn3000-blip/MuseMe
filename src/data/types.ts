@@ -125,7 +125,7 @@ export interface AudioAnalysis {
   spectralCentroidHz?: number;
   /** Measured percussive share of energy (HPSS), 0..1. Simulated data omits it. */
   percussiveRatio?: number;
-  /** Optional learned embedding (e.g. from an audio model). Not used in Phase 1. */
+  /** Sound description (AcousticBrainz timbre, rhythm and style features, engine/soundMap.ts): places a song on the sound map. */
   embedding?: number[];
 }
 
@@ -223,4 +223,6 @@ export interface Catalog {
   relationships: Relationship[];
   /** Insertion order — drives stable incremental placement. */
   order: TrackId[];
+  /** Where songs sit by how they sound (real Discover catalog only). */
+  soundMap?: import('../engine/soundMap').SoundMap;
 }

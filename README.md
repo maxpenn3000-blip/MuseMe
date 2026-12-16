@@ -4,7 +4,7 @@ A music app where **the gradient is the interface**. Every track gets a musical
 fingerprint; fingerprints become colour, texture, motion and a stable place in a
 continuous, zoomable landscape. You explore music by moving through it.
 
-- **Discover** — about 1,500 real, popular songs (ListenBrainz), each placed by measured features (AcousticBrainz). See [docs/DISCOVER.md](docs/DISCOVER.md).
+- **Discover** — about 1,500 real, popular songs (ListenBrainz), each placed by how it sounds (timbre, rhythm and texture measured by AcousticBrainz) and coloured by mood. See [docs/DISCOVER.md](docs/DISCOVER.md).
 - **My Library** — your personal universe; its gradient is generated only from what you add.
 - **My Mood** — a lens that highlights matching regions without moving anything.
 - **Search** connects the worlds.

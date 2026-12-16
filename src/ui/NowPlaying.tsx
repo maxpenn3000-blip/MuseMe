@@ -2,7 +2,6 @@ import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { cachedSongInfo, songInfo, type SongInfo } from '../services/songInfo';
 import type { TrackId } from '../data/types';
 import { linearToCss, mixRgb, type RGB } from '../engine/color';
-import { similarity } from '../engine/fingerprint';
 import { upNext } from '../engine/queue';
 import { RELATION_LABEL } from '../engine/relationships';
 import {
@@ -14,6 +13,7 @@ import {
   inspect,
   loadTrack,
   next,
+  playQueue,
   playQueueIndex,
   prev,
   requestAddToPlaylist,
@@ -208,12 +208,7 @@ export function NowPlaying() {
 
   const related = useMemo(() => {
     if (!v || !index) return { similar: [] as TrackId[], family: [] as { id: TrackId; label: string }[] };
-    const similar = index.allIds
-      .filter((x) => x !== v.track.id)
-      .map((x) => ({ x, s: similarity(v.fingerprint.vector, index.get(x)!.fingerprint.vector) }))
-      .sort((a, b) => b.s - a.s)
-      .slice(0, 6)
-      .map((e) => e.x);
+    const similar = index.soundsLike(v.track.id, 12).map((e) => e.id);
     const family = index.graph.hasFamily(v.track.id)
       ? index.graph.family(v.track.id).filter((m) => m.id !== v.track.id).map((m) => ({ id: m.id, label: m.relation ? RELATION_LABEL[m.relation] : 'Original' }))
       : [];
@@ -382,7 +377,14 @@ export function NowPlaying() {
           </div>
         )}
         <div className="section">
-          <h3>Sounds similar</h3>
+          <div className="np-sim-head">
+            <h3>Sounds similar</h3>
+            {related.similar.length > 1 && (
+              <button className="chip" onClick={() => playQueue([v.track.id, ...related.similar], `Sounds like ${v.track.title}`)} title="Play this song, then the songs that sound like it">
+                <PlayIcon width={14} height={14} /> Play similar
+              </button>
+            )}
+          </div>
           <MiniList
             ids={related.similar}
             note={(id) => (getState().libraryIds.has(id) ? 'in library' : 'Discover')}
