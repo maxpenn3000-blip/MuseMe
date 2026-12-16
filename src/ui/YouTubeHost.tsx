@@ -86,6 +86,28 @@ const ERRORS: Record<number, string> = {
   150: 'The owner doesn’t allow this video to be played in other apps.',
 };
 
+/**
+ * Is the slot hidden under another page (e.g. Details opened over Now
+ * Playing)? Then the player must not sit there, on top of that page's
+ * controls: it docks instead. Checks a few points of the slot, ignoring the
+ * player itself.
+ */
+function covered(slot: HTMLElement, r: DOMRect, box: HTMLElement): boolean {
+  const pts = [
+    [0.5, 0.5],
+    [0.2, 0.2],
+    [0.8, 0.8],
+  ];
+  let hidden = 0;
+  for (const [fx, fy] of pts) {
+    const x = Math.min(window.innerWidth - 1, Math.max(0, r.left + r.width * fx));
+    const y = Math.min(window.innerHeight - 1, Math.max(0, r.top + r.height * fy));
+    const top = document.elementsFromPoint(x, y).find((e) => !box.contains(e));
+    if (top && top !== slot && !slot.contains(top)) hidden++;
+  }
+  return hidden >= 2;
+}
+
 export function YouTubeHost() {
   const trackId = useStore((s) => s.player.trackId);
   const isYt = useStore((s) => !!s.player.trackId && isYouTubeTrack(s.index?.get(s.player.trackId)?.track));
@@ -141,7 +163,7 @@ export function YouTubeHost() {
         const r = el.getBoundingClientRect();
         const visW = Math.min(r.right, window.innerWidth) - Math.max(r.left, 0);
         const visH = Math.min(r.bottom, window.innerHeight) - Math.max(r.top, 0);
-        if (visW > 0 && visH > 0 && visW * visH >= 0.75 * r.width * r.height) {
+        if (visW > 0 && visH > 0 && visW * visH >= 0.75 * r.width * r.height && !covered(el, r, box)) {
           slot = el;
           break;
         }

@@ -712,6 +712,10 @@ for (const [name, device] of [
   await page.getByRole('button', { name: 'Search', exact: true }).click().catch(() => {});
   await page.getByLabel('Search My Library').fill('teardrop massive attack');
   await page.getByLabel('Search My Library').press('Enter');
+  await page.waitForTimeout(1200);
+  check('My Library search stays in My Library (no YouTube or Discover results)', (await page.locator('.yt-section').count()) === 0 && (await page.getByRole('button', { name: /Search Discover and YouTube instead/ }).count()) === 1);
+  await page.getByRole('button', { name: /Search Discover and YouTube instead/ }).click();
+  await page.getByLabel('Search Discover').press('Enter');
   await page.locator('.yt-results li').first().waitFor();
   check('YouTube: the same search bar searches YouTube, with attribution', (await page.locator('.yt-section .yt-badge').count()) >= 1);
   await page.locator('.yt-results li').first().getByRole('button', { name: /Add/ }).click();
@@ -743,6 +747,7 @@ for (const [name, device] of [
   // playlists in search: album-ish queries also find playlists; tapping one adds and plays it, and files it as a playlist
   await page.keyboard.press('Escape').catch(() => {});
   await page.getByRole('button', { name: 'Search', exact: true }).click();
+  await page.locator('.scope-toggle').getByRole('tab', { name: /Discover/ }).click();
   await page.locator('.search-field input').fill('mezzanine album');
   await page.locator('.yt-playlists li').first().waitFor({ timeout: 8000 });
   check('YouTube: search finds playlists and albums', (await page.locator('.yt-playlists li').count()) >= 1);
@@ -789,6 +794,24 @@ for (const [name, device] of [
   const r1 = await page.evaluate(() => document.querySelector('.yt-host').getBoundingClientRect().toJSON());
   check('Dragging the corner resizes the player (16:9, ≥200 high)', r1.width > r0.width + 100 && r1.height >= 200 && Math.abs(r1.width / r1.height - 16 / 9) < 0.03, `${Math.round(r0.width)}→${Math.round(r1.width)}×${Math.round(r1.height)}`);
   await page.locator('.yt-pop').click();
+  // Details opened over Now Playing on a phone: the player must not cover it
+  await page.setViewportSize({ width: 390, height: 844 });
+  await settle(page, 500);
+  await page.locator('.np-action', { hasText: 'Details' }).click();
+  await settle(page, 600);
+  const over = await page.evaluate(() => {
+    const b = document.querySelector('.inspect-close').getBoundingClientRect();
+    const top = document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2);
+    return { closeOnTop: !!top?.closest('.inspect-close'), host: document.querySelector('.yt-host').className };
+  });
+  check('Details over Now Playing (phone): the player moves out of the way, Close stays reachable', over.closeOnTop && /docked/.test(over.host), JSON.stringify(over));
+  await shot(page, '59-details-over-now-playing-phone');
+  await page.getByRole('button', { name: 'Close details' }).click();
+  await settle(page, 500);
+  const back = await page.evaluate(() => document.querySelector('.yt-host').className);
+  check('Closing Details puts the player back in Now Playing', !/docked|floating/.test(back), back);
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await settle(page, 300);
   await page.getByRole('button', { name: 'Back to the landscape' }).click().catch(() => {});
   await settle(page, 300);
   const leaked = await page.evaluate(() => JSON.stringify(localStorage));
