@@ -25,11 +25,16 @@ export interface UserTrackRecord {
   /** Sonic Listener's measurement, kept even when another source is used for colour. */
   measured?: AudioAnalysis;
   addedAt: number;
+  /** Tempo / key from public sources and what they agree on (services/songFacts.ts). */
+  facts?: import('./songFacts').SongFacts;
+  /** A chapter of a longer video, played as its own song. */
+  clip?: { start: number; end: number; parentId: string };
   /** 'pending' while the analysis is being looked up. */
   status: 'pending' | 'ready';
 }
 
 export const trackIdForVideo = (videoId: string) => `yt:${videoId}`;
+export const trackIdForChapter = (videoId: string, start: number) => `yt:${videoId}~${Math.round(start)}`;
 
 function storage(s?: KV): KV | null {
   if (s) return s;
@@ -75,15 +80,15 @@ export function mergeUserTracks(catalog: Catalog, records: UserTrackRecord[], po
       const artist: Artist = { id: artistId, name: r.artist || 'Unknown artist', simulated: false };
       catalog.artists.set(artistId, artist);
     }
-    const albumId = 'ytalb:' + r.video.videoId;
-    const album: Album = { id: albumId, title: 'YouTube', artistId, year: new Date(r.addedAt).getFullYear(), simulated: false };
+    const albumId = 'ytalb:' + r.video.videoId + (r.clip ? ':parts' : '');
+    const album: Album = { id: albumId, title: r.clip ? r.video.rawTitle : 'YouTube', artistId, year: new Date(r.addedAt).getFullYear(), simulated: false };
     catalog.albums.set(albumId, album);
     const track: Track = {
       id: r.id,
       title: r.title,
       artistIds: [artistId],
       albumId,
-      durationSec: r.video.durationSec ?? 0,
+      durationSec: r.clip ? r.clip.end - r.clip.start : r.video.durationSec ?? 0,
       releaseDate: '',
       version: { type: 'original' },
       genres: [],
@@ -96,7 +101,8 @@ export function mergeUserTracks(catalog: Catalog, records: UserTrackRecord[], po
           externalId: r.video.videoId,
           playback: 'full',
           simulatedPlayback: false,
-          url: `https://www.youtube.com/watch?v=${r.video.videoId}`,
+          url: `https://www.youtube.com/watch?v=${r.video.videoId}` + (r.clip ? `&t=${Math.round(r.clip.start)}s` : ''),
+          ...(r.clip ? { startSec: r.clip.start, endSec: r.clip.end } : {}),
         },
       ],
       simulated: false,
@@ -109,4 +115,8 @@ export function mergeUserTracks(catalog: Catalog, records: UserTrackRecord[], po
 }
 
 export const isYouTubeTrack = (t: Track | undefined) => !!t?.providers.some((p) => p.provider === 'youtube');
+export const clipOf = (t: Track | undefined): { start: number; end?: number } | null => {
+  const p = t?.providers.find((x) => x.provider === 'youtube');
+  return p && p.startSec !== undefined ? { start: p.startSec, end: p.endSec } : null;
+};
 export const videoIdOf = (t: Track | undefined) => t?.providers.find((p) => p.provider === 'youtube')?.externalId ?? null;

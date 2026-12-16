@@ -10,6 +10,7 @@ import { hashString } from '../data/rng';
 import { normalize } from '../engine/world';
 import { buildPopulation, calibrate, type Population } from '../engine/calibration';
 import { AB_CONFIDENCE } from './acousticbrainz';
+import { basicFeatures, SoundMap, type SoundEntry, type SoundRegion, type SoundSpec } from '../engine/soundMap';
 import { searchVideos } from './youtube';
 
 /** [key, minor?1:0, bpm, energy, valence, danceability, acousticness, instrumentalness, brightness, roughness, centroidHz] */
@@ -27,13 +28,21 @@ export interface DiscoverSong {
   /** Cover Art Archive [release mbid, image id] (not used yet) */
   caa?: [string, number];
   f: CompactFeatures;
+  /** place on the sound map (scripts/build-discover-sound.ts) */
+  xy?: [number, number];
+  /** sound vector (PCA of AcousticBrainz timbre, rhythm and style features) */
+  v?: number[];
 }
 
 export interface DiscoverFile {
   version: 1;
   builtAt: string;
-  sources: { popularity: string; features: string };
+  sources: { popularity: string; features: string; layout?: string };
   songs: DiscoverSong[];
+  /** how to project new songs into the sound map */
+  sound?: SoundSpec;
+  /** named areas of the sound map */
+  regions?: SoundRegion[];
 }
 
 export const DISCOVER_PREFIX = 'lb:';
@@ -105,6 +114,19 @@ export function catalogFromDiscover(file: DiscoverFile): Catalog & { population:
   }
   const population = buildPopulation(c.analyses.values());
   for (const [id, a] of c.analyses) c.analyses.set(id, calibrate(a, population));
+  let soundMap: SoundMap | undefined;
+  if (file.sound) {
+    const entries: SoundEntry[] = [];
+    const seen = new Set<string>();
+    for (const s of file.songs) {
+      const id = DISCOVER_PREFIX + s.id;
+      if (!s.xy || seen.has(id)) continue;
+      seen.add(id);
+      entries.push({ id, xy: { x: s.xy[0], y: s.xy[1] }, v: s.v, basic: basicFeatures(c.analyses.get(id)!) });
+    }
+    if (entries.length) soundMap = new SoundMap(file.sound, entries, file.regions ?? []);
+  }
+  if (soundMap) c.soundMap = soundMap;
   return Object.assign(c, { population });
 }
 

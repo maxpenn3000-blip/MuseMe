@@ -19,6 +19,7 @@
  */
 import type { AudioAnalysis, Mode } from '../data/types';
 import { brightnessBarkNorm } from '../engine/features';
+import { soundFeatures } from '../engine/soundMap';
 
 /* ───────────── pure mapping (unit-tested with real fixtures) ───────────── */
 
@@ -239,6 +240,8 @@ export async function analyseSong(trackId: string, title: string, artist: string
   if (!lows.length) return unanalysed(trackId, 'AcousticBrainz returned no measurements for the match.');
   const best = cands.find((c) => c.id === hits[0])!;
   const a = analysisFromAcousticBrainz(trackId, lows, hits.map((id) => high[id]['0']));
+  // the full sound description, so the song can be placed among the Discover songs it sounds like
+  a.embedding = soundFeatures(lows as never, hits.map((id) => high[id]['0'])) ?? undefined;
   a.provenance = { kind: 'acousticbrainz', recordingIds: hits, matched: { title: best.title, artist: best.artist, score: best.score }, fetchedAt: Date.now() };
   return a;
 }

@@ -280,6 +280,7 @@ h2, h3, p { margin: 0; }
   .mp-time { display: none; }
   .mp-art { width: 44px; height: 44px; }
   .mp-controls .icon-btn:not(.play) { width: 34px; }
+  .mp-controls .mp-skip { display: none; }
   .focus-card { width: min(250px, calc(100vw - 16px)); }
   .lens-chips { top: calc(58px + var(--safe-top)); }
 }
@@ -392,6 +393,8 @@ h2, h3, p { margin: 0; }
   .np-main { grid-template-columns: minmax(0, 1fr); gap: 20px; margin-top: 10px; }
   .np-art { width: min(100%, 44vh); }
   .np-controls { max-width: none; }
+  .np-controls .icon-btn { width: 44px; height: 44px; }
+  .np-controls .icon-btn.big { width: 48px; }
   .np-actions { justify-content: space-between; }
   .np-action { flex: 1; justify-content: center; padding: 0 8px; }
   .np-action span { font-size: 12.5px; }
@@ -529,3 +532,33 @@ details.small summary { cursor: pointer; }
 .listener-chip .lc-meter { display: inline-flex; align-items: flex-end; gap: 2px; height: 11px; margin-left: 2px; }
 .listener-chip .lc-meter i { display: block; width: 3px; height: 11px; border-radius: 1px; background: #b4a8ff; transform-origin: bottom; transform: scaleY(0.15); transition: transform 60ms linear; }
 .warn-text { color: #f0c27a; }
+.yt-playlists h4 { margin: 6px 0 6px; font-size: 12px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--fg-dim, rgba(255,255,255,0.6)); font-weight: 600; }
+.yt-playlists { margin-bottom: 10px; }
+.yt-pl-more { display: block; margin: 2px 0 10px; }
+.yt-r-ph { width: 128px; height: 72px; border-radius: 8px; background: rgba(255,255,255,0.08); flex: none; }
+.np-about { font-size: 14px; line-height: 1.5; color: rgba(255, 255, 255, 0.82); max-width: 520px; }
+.np-about p { margin: 0 0 8px; }
+.np-src { font-size: 12px; color: rgba(255, 255, 255, 0.55); margin-right: 8px; text-decoration: underline; text-underline-offset: 2px; }
+.np-src.muted { text-decoration: none; }
+.np-artist summary { cursor: pointer; font-size: 13px; color: rgba(255, 255, 255, 0.65); margin-bottom: 6px; }
+.np-chapters ol { list-style: none; margin: 0 0 12px; padding: 0; max-height: 320px; overflow-y: auto; }
+.np-chapters li button { display: flex; gap: 12px; width: 100%; text-align: left; padding: 8px 10px; border-radius: 10px; color: rgba(255, 255, 255, 0.8); }
+.np-chapters li button:hover { background: rgba(255, 255, 255, 0.07); }
+.np-sim-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.np-sim-head h3 { margin-bottom: 8px; }
+.np-sim-head .chip { display: inline-flex; align-items: center; gap: 5px; min-height: 32px; }
+.np-chapters li.on button { background: rgba(255, 255, 255, 0.12); color: #fff; }
+.np-chapters .ch-time { font-variant-numeric: tabular-nums; color: rgba(255, 255, 255, 0.5); min-width: 52px; }
+.np-chapters .ch-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Resize handle, just outside the bottom-right corner (never on the video) */
+.yt-resize {
+  position: absolute; right: -10px; bottom: -40px; width: 34px; height: 34px; border-radius: 17px;
+  display: grid; place-items: center; background: transparent; touch-action: none; cursor: nwse-resize;
+}
+.yt-resize span { width: 14px; height: 14px; border-right: 3px solid rgba(255, 255, 255, 0.6); border-bottom: 3px solid rgba(255, 255, 255, 0.6); border-radius: 0 0 4px 0; }
+.yt-resize:hover span { border-color: rgba(255, 255, 255, 0.95); }
+.yt-resize:focus-visible { outline: 2px solid rgba(255, 255, 255, 0.8); }
+.yt-host.zen .yt-resize span { border-color: rgba(255, 255, 255, 0.22); }
+/* Pop out / put back, above the window's top-left corner (outside the video) */
+.yt-pop { position: absolute; top: -34px; left: 0; width: 28px; height: 28px; border-radius: 14px; background: var(--glass-strong); color: var(--fg); font-size: 15px; line-height: 1; display: grid; place-items: center; }
+.yt-host.floating .yt-collapse { display: grid; place-items: center; }

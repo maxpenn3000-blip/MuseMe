@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Landscape } from './render/Landscape';
-import { boot, openSearch, setPanel, startClock, inspect, useStore, getState, subscribe, setPlaylistsOpen, closeAddToPlaylist, setNowPlaying, setImmersive, setZen } from './state/store';
+import { boot, openSearch, setPanel, startClock, inspect, useStore, getState, subscribe, setPlaylistsOpen, closeAddToPlaylist, setNowPlaying, setImmersive, setZen, skipBy } from './state/store';
 import { YouTubeHost } from './ui/YouTubeHost';
 import { ListenerChip } from './ui/ListenerChip';
 import { initListener } from './services/listenerClient';
@@ -49,6 +49,15 @@ export function App() {
     });
     const onKey = (e: KeyboardEvent) => {
       const typing = (e.target as HTMLElement).closest('input, textarea');
+      const onButton = (e.target as HTMLElement).closest('input[type=range]');
+      if (!typing && !onButton && !e.metaKey && !e.ctrlKey && !e.altKey && getState().player.trackId) {
+        const k = e.key.toLowerCase();
+        if (k === 'j' || k === 'l' || ((e.key === 'ArrowLeft' || e.key === 'ArrowRight') && (getState().nowPlayingOpen || getState().immersive))) {
+          e.preventDefault();
+          skipBy(k === 'j' || e.key === 'ArrowLeft' ? -10 : 10);
+          return;
+        }
+      }
       if (e.key === '/' && !typing) {
         e.preventDefault();
         openSearch(true);

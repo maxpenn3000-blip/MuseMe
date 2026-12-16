@@ -343,7 +343,7 @@ export class Landscape {
       }
       if (n) this.meanColor = [r / n, g / n, b / n];
       const hoodIds = s.world === 'library' ? [...s.libraryIds] : index.allIds;
-      this.hoods = groupNeighborhoods(index.spatial.all(), hoodIds).filter((h) => h.members.length >= (s.world === 'discover' ? 3 : 1));
+      this.hoods = groupNeighborhoods(index.spatial.all(), hoodIds, index.hoodAt).filter((h) => h.members.length >= (s.world === 'discover' ? 3 : 1));
       this.moodPathIds = s.mood ? moodListeningPath() : [];
     }
     // immersive view: fly into the playing track (and follow it when it changes)
@@ -1145,7 +1145,8 @@ export class Landscape {
         const v = getState().index?.get(id);
         if (!v) return null;
         const lab = v.fingerprint.lab;
-        return { source: v.analysis.source, chroma: Math.hypot(lab[1], lab[2]), hood: v.hood.id, durationSec: v.track.durationSec };
+        const c = getState().index?.coords(id);
+        return { source: v.analysis.source, chroma: Math.hypot(lab[1], lab[2]), hood: v.hood.id, hoodName: v.hood.name, durationSec: v.track.durationSec, x: c?.x, y: c?.y };
       },
       player: () => ({ ...getState().player }),
       libraryCount: () => getState().libraryIds.size,

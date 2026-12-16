@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { TrackId } from '../data/types';
 import { isNewRelease, searchTracks, trendingScore } from '../engine/search';
-import { addToLibrary, focusTrack, getState, openSearch, requestAddToPlaylist, select, setSearch, useStore } from '../state/store';
+import { addToLibrary, focusTrack, getState, loadTrack, openSearch, requestAddToPlaylist, select, setSearch, useStore } from '../state/store';
 import { CloseIcon, SearchIcon } from './icons';
 import { TrackRow } from './TrackRow';
 import { importFromYouTube } from '../state/store';
@@ -78,11 +78,11 @@ export function SearchSheet() {
 
   if (!open) return null;
 
+  /** Tapping a result adds it to My Library (if it isn't there yet) and plays it. */
   const openTrack = (id: TrackId) => {
-    const s = getState();
-    // Library scope → stay in My Library; Discover scope → show it in Discover.
-    const world = scope === 'library' && s.libraryIds.has(id) ? 'library' : 'discover';
-    focusTrack(id, world);
+    if (!getState().libraryIds.has(id)) addToLibrary(id);
+    loadTrack(id, { autoplay: true });
+    focusTrack(id, 'library');
     select(id);
     openSearch(false);
   };
@@ -99,7 +99,8 @@ export function SearchSheet() {
             const top = result?.hits[0] && index?.get(result.hits[0].id);
             const q = query.trim().toLowerCase();
             if (top && q && (top.track.title.toLowerCase().includes(q) || top.artistName.toLowerCase().includes(q))) openTrack(top.track.id);
-            else setSubmitNonce((n) => n + 1);
+            else if (scope === 'library' && top) openTrack(top.track.id);
+            else if (scope !== 'library') setSubmitNonce((n) => n + 1);
           }}
         >
           <SearchIcon />
@@ -108,7 +109,7 @@ export function SearchSheet() {
             value={query}
             onChange={(e) => setSearch({ query: e.target.value })}
             onKeyDown={(e) => e.key === 'Escape' && openSearch(false)}
-            placeholder={scope === 'library' ? 'Search My Library or YouTube, or paste a link' : 'Songs, artists, moods, or paste a YouTube link'}
+            placeholder={scope === 'library' ? 'Search My Library, or paste a link to add' : 'Songs, artists, moods, or paste a YouTube link'}
             aria-label={scope === 'library' ? 'Search My Library' : 'Search Discover'}
             enterKeyHint="search"
             autoComplete="off"
@@ -197,7 +198,7 @@ export function SearchSheet() {
                 <p>No matches in {scope === 'library' ? 'My Library' : 'Discover'}.</p>
                 {scope === 'library' && (
                   <button className="text-btn" onClick={() => setSearch({ scope: 'discover' })}>
-                    Search Discover instead
+                    Search Discover and YouTube instead
                   </button>
                 )}
               </div>
@@ -230,7 +231,8 @@ export function SearchSheet() {
             ) : null,
           )
         )}
-        <YouTubeResults query={debounced} submitNonce={submitNonce} />
+        {/* My Library searches only your own songs; YouTube is searched from Discover */}
+        {scope !== 'library' && <YouTubeResults query={debounced} submitNonce={submitNonce} />}
         <p className="provenance">
           Discover holds real popular songs (ListenBrainz) placed by measured features (AcousticBrainz). Songs play in YouTube’s own player; your own songs get their colour from AcousticBrainz or from Sonic Listener on your PC.
         </p>

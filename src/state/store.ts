@@ -18,7 +18,8 @@ import type { AudioAnalysis, Catalog } from '../data/types';
 import { betterMeasurement } from '../services/measuredAnalysis';
 import type { Population } from '../engine/calibration';
 import { analyseSong, unanalysed } from '../services/acousticbrainz';
-import { isYouTubeTrack, loadUserTracks, mergeUserTracks, saveUserTracks, staleRecords, trackIdForVideo, type UserTrackRecord } from '../services/userTracks';
+import { analysisFromFacts, consensus, FACT_SOURCE_LABEL, gatherFacts, readingFromAnalysis, type SongFacts } from '../services/songFacts';
+import { clipOf, isYouTubeTrack, loadUserTracks, mergeUserTracks, saveUserTracks, staleRecords, trackIdForChapter, trackIdForVideo, type UserTrackRecord } from '../services/userTracks';
 import { METADATA_MAX_AGE_MS, oEmbed, parseMusicTitle, parseYouTubeLinks, playlistVideoIds, videosDetails, YouTubeError, type YouTubeVideo } from '../services/youtube';
 
 export type SearchScope = 'discover' | 'library';
@@ -32,6 +33,10 @@ export interface Settings {
   blend: 'chroma' | 'oklab';
   /** The user's own YouTube Data API key — stored only in this browser. */
   youtubeApiKey: string;
+  /** The user's own Anthropic API key (song descriptions when Wikipedia has none) — stored only in this browser. */
+  anthropicApiKey: string;
+  /** The user's own GetSongBPM key (tempo / key lookups) — stored only in this browser. */
+  getSongBpmKey: string;
   reducedMotion: 'system' | 'reduce' | 'full';
   discoveryDirection: DiscoveryDirection;
   dismissedSuggestions: string[];
@@ -114,6 +119,8 @@ const DEFAULT_SETTINGS: Settings = {
   colorModel: 'affect+acoustic',
   blend: 'chroma',
   youtubeApiKey: '',
+  anthropicApiKey: '',
+  getSongBpmKey: '',
   reducedMotion: 'system',
   discoveryDirection: 'balanced',
   dismissedSuggestions: [],
@@ -199,7 +206,7 @@ function recomputeDerived(patch: Partial<AppState> = {}): Partial<AppState> {
 
 // ── lifecycle ─────────────────────────────────────────────────────────────
 
-const USER_LAYOUT_KEY = 'sonic-landscape:user-layout:v2';
+const USER_LAYOUT_KEY = 'sonic-landscape:user-layout:v3';
 function readFlag(k: string) {
   try {
     return localStorage.getItem(k) === '1';
@@ -233,9 +240,9 @@ export async function boot() {
     const userTracks = loadUserTracks();
     const catalog = composeCatalog(userTracks);
     const snap = loadLibrary();
-    // Layout v2 gives your own songs more room: place them once more, then pin again.
+    // Layout v3 places songs by how they sound (the sound map): place your songs once more, then pin again.
     const relayout = !readFlag(USER_LAYOUT_KEY);
-    const isOwn = (id: TrackId) => id.startsWith('yt:');
+    const isOwn = (id: TrackId) => id.startsWith('yt:') || (!!catalog.soundMap && id.startsWith('lb:'));
     const pinned = new Map(snap.entries.filter((e) => !(relayout && isOwn(e.trackId))).map((e) => [e.trackId, e.coords]));
     const index = new CatalogIndex(catalog, pinned);
     let library = snap.entries.filter((e) => catalog.tracks.has(e.trackId));
@@ -276,6 +283,7 @@ function composeCatalog(userTracks: UserTrackRecord[]): Catalog {
     analyses: new Map(b.analyses),
     relationships: b.relationships,
     order: [...b.order],
+    soundMap: b.soundMap,
   };
   return mergeUserTracks(c, userTracks, basePopulation);
 }
@@ -337,6 +345,7 @@ export async function importFromYouTube(text: string, opts: { play?: boolean } =
   const items: ImportItem[] = [];
   for (const u of parsed.unrecognised) items.push({ key: 'x:' + u, label: u, status: 'error', message: 'Not a YouTube link' });
   let videoIds = [...parsed.videoIds];
+  const groups: { id: string; title: string; ids: string[] }[] = [];
   for (const pl of parsed.playlistIds) {
     if (!key) {
       items.push({ key: 'pl:' + pl, label: 'Playlist ' + pl, status: 'error', message: 'Importing playlists needs your YouTube API key (Settings).' });
@@ -345,20 +354,39 @@ export async function importFromYouTube(text: string, opts: { play?: boolean } =
     try {
       const { title, ids } = await playlistVideoIds(pl, key);
       items.push({ key: 'pl:' + pl, label: `Playlist “${title || pl}”`, status: 'done', message: `${ids.length} videos` });
+      groups.push({ id: pl, title: title || 'YouTube playlist', ids });
       for (const id of ids) if (!videoIds.includes(id)) videoIds.push(id);
     } catch (e) {
       items.push({ key: 'pl:' + pl, label: 'Playlist ' + pl, status: 'error', message: e instanceof Error ? e.message : String(e) });
     }
   }
-  const existing = new Set(state.userTracks.map((r) => r.video.videoId));
+  const whole = state.userTracks.filter((r) => !r.clip);
+  const existing = new Set(whole.map((r) => r.video.videoId));
   for (const id of videoIds) {
-    if (existing.has(id)) items.push({ key: 'v:' + id, label: state.userTracks.find((r) => r.video.videoId === id)!.title, status: 'done', message: 'Already here', trackId: trackIdForVideo(id) });
+    if (existing.has(id)) items.push({ key: 'v:' + id, label: whole.find((r) => r.video.videoId === id)!.title, status: 'done', message: 'Already here', trackId: trackIdForVideo(id) });
   }
-  if (opts.play && videoIds.length && existing.has(videoIds[0])) loadTrack(trackIdForVideo(videoIds[0]), { autoplay: true });
+  // A YouTube playlist also becomes a playlist here (once), holding the songs that made it in.
+  const filePlaylists = () => {
+    for (const g of groups) {
+      const have = new Set(state.userTracks.map((r) => r.id));
+      const tids = g.ids.map(trackIdForVideo).filter((t) => have.has(t));
+      if (!tids.length || state.playlists.some((p) => p.name === g.title)) continue;
+      createPlaylistWith(g.title, tids);
+    }
+  };
+  const playFirst = () => {
+    const first = groups.length && opts.play ? groups[0].ids.map(trackIdForVideo).filter((t) => state.index?.get(t)) : [];
+    if (first.length) playQueue(first, groups[0].title);
+  };
+  if (opts.play && !groups.length && videoIds.length && existing.has(videoIds[0])) loadTrack(trackIdForVideo(videoIds[0]), { autoplay: true });
   videoIds = videoIds.filter((id) => !existing.has(id));
   for (const id of videoIds) items.push({ key: 'v:' + id, label: id, status: 'fetching' });
   set({ imports: [...items, ...state.imports.filter((i) => !items.some((n) => n.key === i.key))] });
-  if (!videoIds.length) return;
+  if (!videoIds.length) {
+    filePlaylists();
+    playFirst();
+    return;
+  }
 
   let meta: Map<string, YouTubeVideo | YouTubeError>;
   try {
@@ -379,7 +407,10 @@ export async function importFromYouTube(text: string, opts: { play?: boolean } =
     added.push({ id: tid, video: m, artist, title, analysis: unanalysed(tid, 'Looking up audio analysis…'), addedAt: Date.now(), status: 'pending' });
     setImport('v:' + id, { label: `${title} — ${artist}`, status: 'analysing', trackId: tid });
   }
-  if (!added.length) return;
+  if (!added.length) {
+    filePlaylists();
+    return;
+  }
   rebuildWith([...state.userTracks, ...added]);
   // file them in My Library (references only)
   const lib = [...state.library];
@@ -387,26 +418,99 @@ export async function importFromYouTube(text: string, opts: { play?: boolean } =
   saveLibrary(lib);
   set(recomputeDerived({ library: lib, libraryIds: new Set(lib.map((e) => e.trackId)), lastAdded: { id: added[added.length - 1].id, at: performance.now() } }));
   toast(added.length === 1 ? `Added “${added[0].title}”` : `Added ${added.length} songs`);
-  if (opts.play) loadTrack(added[0].id, { autoplay: true });
+  filePlaylists();
+  if (groups.length) playFirst();
+  else if (opts.play) loadTrack(added[0].id, { autoplay: true });
   for (const r of added) await analyseRecord(r.id);
+}
+
+const importKey = (r: UserTrackRecord) => (r.clip ? 'c:' + r.id : 'v:' + r.video.videoId);
+
+/**
+ * Look up a video's chapters once (1 quota unit), for songs added before
+ * chapters were read, or added without a key.
+ */
+export async function ensureChapters(id: TrackId): Promise<void> {
+  const r = state.userTracks.find((x) => x.id === id);
+  const key = state.settings.youtubeApiKey.trim();
+  if (!r || r.clip || r.video.chapters !== undefined || !key || chapterLookups.has(id)) return;
+  chapterLookups.add(id);
+  try {
+    const d = (await videosDetails([r.video.videoId], key)).get(r.video.videoId);
+    updateVideoMeta(id, { chapters: d?.chapters ?? [], ...(d?.durationSec ? { durationSec: d.durationSec } : {}) });
+  } catch {
+    chapterLookups.delete(id); // try again later
+  }
+}
+const chapterLookups = new Set<TrackId>();
+
+/**
+ * Turn a long video's chapters into songs of their own (each plays just its
+ * part of the video), file them in My Library and in a playlist named after
+ * the video, then look each one up for analysis.
+ */
+export async function addChapterSongs(id: TrackId): Promise<void> {
+  const r = state.userTracks.find((x) => x.id === id);
+  const chapters = r?.video.chapters ?? [];
+  const total = r?.video.durationSec ?? state.index?.get(id)?.track.durationSec ?? 0;
+  if (!r || r.clip || !chapters.length || !total) return;
+  const have = new Set(state.userTracks.map((x) => x.id));
+  const now = Date.now();
+  const parts: UserTrackRecord[] = chapters.map((c, i) => {
+    const end = i + 1 < chapters.length ? chapters[i + 1].start : total;
+    const tid = trackIdForChapter(r.video.videoId, c.start);
+    return { id: tid, video: r.video, artist: r.artist, title: c.title, analysis: unanalysed(tid, 'Looking up audio analysis…'), addedAt: now + i, status: 'pending' as const, clip: { start: c.start, end, parentId: r.id } };
+  });
+  const added = parts.filter((p) => !have.has(p.id));
+  if (added.length) rebuildWith([...state.userTracks, ...added]);
+  const lib = [...state.library];
+  for (const p of added) if (!state.libraryIds.has(p.id)) lib.push(entryFor(state.index!, p.id));
+  saveLibrary(lib);
+  set(recomputeDerived({ library: lib, libraryIds: new Set(lib.map((e) => e.trackId)), lastAdded: added.length ? { id: added[0].id, at: performance.now() } : state.lastAdded }));
+  const ids = parts.map((p) => p.id);
+  const name = r.title;
+  const existingList = state.playlists.find((p) => p.name === name);
+  if (existingList) addToPlaylist(existingList.id, ids, { quiet: true });
+  else createPlaylistWith(name, ids);
+  if (!added.length) toast(`The ${parts.length} parts of “${r.title}” are already in My Library`);
+  set({ imports: [...added.map((p) => ({ key: importKey(p), label: `${p.title} — ${p.artist}`, status: 'analysing' as const, trackId: p.id })), ...state.imports] });
+  for (const p of added) await analyseRecord(p.id);
 }
 
 async function analyseRecord(id: TrackId) {
   const r = state.userTracks.find((x) => x.id === id);
   if (!r) return;
   const analysis = await analyseSong(id, r.title, r.artist);
+  // tempo / key from public sources too, kept when they agree
+  let facts: SongFacts | undefined;
+  try {
+    const dur = r.clip ? r.clip.end - r.clip.start : r.video.durationSec;
+    facts = await gatherFacts({ title: r.title, artist: r.artist, durationSec: dur, existing: analysis, measured: r.measured, getSongBpmKey: state.settings.getSongBpmKey.trim() });
+  } catch {
+    facts = undefined;
+  }
   const now = state.userTracks.find((x) => x.id === id);
   if (!now) return; // removed meanwhile
-  // never replace a measurement from your PC with "unanalysed"
-  const use = analysis.source === 'none' && now.measured ? now.measured : analysis;
+  // never replace a measurement from your PC with "unanalysed"; public facts fill a gap
+  let use = analysis.source === 'none' && now.measured ? now.measured : analysis;
+  const fromFacts = use.source === 'none' && facts ? analysisFromFacts(id, facts) : null;
+  if (fromFacts) use = fromFacts;
   rebuildWith(
-    state.userTracks.map((x) => (x.id === id ? { ...x, analysis: use, status: 'ready' as const } : x)),
+    state.userTracks.map((x) => (x.id === id ? { ...x, analysis: use, status: 'ready' as const, ...(facts ? { facts } : {}) } : x)),
     [id],
   );
-  const ok = analysis.source !== 'none';
-  setImport('v:' + r.video.videoId, {
+  const ok = use.source !== 'none';
+  const bpm = facts?.consensus.bpm;
+  const factText = bpm ? ` · ${Math.round(bpm.value)} BPM (${bpm.sources.map((s) => FACT_SOURCE_LABEL[s]).join(', ')}${bpm.agreed ? ' agree' : ', one source'})` : '';
+  setImport(importKey(r), {
     status: ok ? 'done' : 'unanalysed',
-    message: ok ? 'Colour from AcousticBrainz measurements' : analysis.provenance?.kind === 'none' ? analysis.provenance.reason : 'Not analysed',
+    message: use.source === 'acousticbrainz'
+      ? 'Colour from AcousticBrainz measurements' + factText
+      : use.source === 'facts'
+      ? 'Placed from public tempo / key data' + factText
+      : use.source === 'measured'
+      ? 'Colour from your PC’s measurement'
+      : analysis.provenance?.kind === 'none' ? analysis.provenance.reason : 'Not analysed',
   });
 }
 
@@ -415,7 +519,7 @@ export async function retryAnalysis(id: TrackId, edit?: { title: string; artist:
   const r = state.userTracks.find((x) => x.id === id);
   if (!r) return;
   if (edit) rebuildWith(state.userTracks.map((x) => (x.id === id ? { ...x, title: edit.title.trim() || x.title, artist: edit.artist.trim() || x.artist } : x)));
-  set({ imports: [{ key: 'v:' + r.video.videoId, label: `${edit?.title ?? r.title} — ${edit?.artist ?? r.artist}`, status: 'analysing', trackId: id }, ...state.imports.filter((i) => i.key !== 'v:' + r.video.videoId)] });
+  set({ imports: [{ key: importKey(r), label: `${edit?.title ?? r.title} — ${edit?.artist ?? r.artist}`, status: 'analysing', trackId: id }, ...state.imports.filter((i) => i.key !== importKey(r))] });
   await analyseRecord(id);
 }
 
@@ -428,10 +532,17 @@ export async function retryAnalysis(id: TrackId, edit?: { title: string; artist:
 export function applyMeasurement(id: TrackId, measured: AudioAnalysis): 'placed' | 'refined' | 'kept' | 'ignored' {
   const r = state.userTracks.find((x) => x.id === id);
   if (!r || r.status === 'pending' || !betterMeasurement(r.measured, measured)) return 'ignored';
-  const takes = r.analysis.source === 'none' || r.analysis.source === 'measured';
+  const takes = r.analysis.source === 'none' || r.analysis.source === 'measured' || r.analysis.source === 'facts';
   const outcome = !takes ? 'kept' : r.analysis.source === 'none' ? 'placed' : 'refined';
+  // the measurement is one more voice in the tempo / key agreement
+  const facts = r.facts
+    ? (() => {
+        const readings = [...r.facts.readings.filter((x) => x.source !== 'listener'), readingFromAnalysis(measured)!];
+        return { readings, consensus: consensus(readings), checkedAt: r.facts.checkedAt };
+      })()
+    : undefined;
   rebuildWith(
-    state.userTracks.map((x) => (x.id === id ? { ...x, measured, analysis: takes ? measured : x.analysis } : x)),
+    state.userTracks.map((x) => (x.id === id ? { ...x, measured, analysis: takes ? measured : x.analysis, ...(facts ? { facts } : {}) } : x)),
     takes ? [id] : [],
   );
   const names = ['C', 'C♯', 'D', 'E♭', 'E', 'F', 'F♯', 'G', 'A♭', 'A', 'B♭', 'B'];
@@ -481,6 +592,22 @@ async function maintainUserTracks() {
     }
   }
   for (const r of state.userTracks.filter((x) => x.status === 'pending')) await analyseRecord(r.id);
+  // grey songs from before public tempo / key lookups existed: try them once
+  for (const r of state.userTracks.filter((x) => x.analysis.source === 'none' && !x.facts && !x.measured)) await analyseRecord(r.id);
+  // songs matched before the sound map existed: fetch their full sound description once, so they sit among songs that sound alike
+  if (state.index?.catalog.soundMap)
+    for (const r of state.userTracks.filter((x) => x.analysis.source === 'acousticbrainz' && !x.analysis.embedding && !x.clip)) await refreshSoundDescription(r.id);
+}
+
+/** Quietly add the sound description to a song analysed before the sound map existed (and place it again). */
+async function refreshSoundDescription(id: TrackId) {
+  const r = state.userTracks.find((x) => x.id === id);
+  if (!r) return;
+  const a = await analyseSong(id, r.title, r.artist);
+  if (a.source !== 'acousticbrainz' || !a.embedding) return; // offline, or no longer matched: keep what it has
+  const now = state.userTracks.find((x) => x.id === id);
+  if (!now || now.analysis.source !== 'acousticbrainz') return;
+  rebuildWith(state.userTracks.map((x) => (x.id === id ? { ...x, analysis: { ...x.analysis, embedding: a.embedding } } : x)), [id]);
 }
 
 /** Update the stored YouTube metadata of a track (duration, Made-for-Kids). */
@@ -490,7 +617,7 @@ export function updateVideoMeta(id: TrackId, patch: Partial<YouTubeVideo>) {
   const tracks = state.userTracks.map((x) => (x.id === id ? { ...x, video: { ...x.video, ...patch } } : x));
   saveUserTracks(tracks);
   const t = state.index?.get(id)?.track;
-  if (t && patch.durationSec) t.durationSec = patch.durationSec; // display only; no re-layout needed
+  if (t && patch.durationSec && !r.clip) t.durationSec = patch.durationSec; // display only; no re-layout needed
   set({ userTracks: tracks });
 }
 
@@ -501,7 +628,7 @@ export function ytReport(r: { position?: number; duration?: number; playing?: bo
   if (!p.trackId) return;
   if (r.duration && p.trackId) {
     const t = state.index?.get(p.trackId)?.track;
-    if (t && Math.abs(t.durationSec - r.duration) > 1) updateVideoMeta(p.trackId, { durationSec: Math.round(r.duration) });
+    if (t && !clipOf(t) && Math.abs(t.durationSec - r.duration) > 1) updateVideoMeta(p.trackId, { durationSec: Math.round(r.duration) });
   }
   if (r.ended) {
     advance(true);
@@ -801,6 +928,16 @@ export function seek(fraction: number) {
   const v = p.trackId ? state.index?.get(p.trackId) : undefined;
   if (!v) return;
   set({ player: { ...p, position: Math.max(0, Math.min(1, fraction)) * v.track.durationSec, seekNonce: p.seekNonce + 1 } });
+}
+
+/** Jump forward or back by `sec` seconds (the ±10 s buttons, J/L and ←/→ keys). */
+export function skipBy(sec: number) {
+  const p = state.player;
+  const v = p.trackId ? state.index?.get(p.trackId) : undefined;
+  if (!v) return;
+  const dur = v.track.durationSec || Infinity;
+  const position = Math.max(0, Math.min(dur - 0.5, p.position + sec));
+  set({ player: { ...p, position, seekNonce: p.seekNonce + 1 } });
 }
 
 function advance(auto: boolean) {

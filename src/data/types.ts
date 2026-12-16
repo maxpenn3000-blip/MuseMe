@@ -53,6 +53,9 @@ export interface ProviderRef {
   /** True when "playback" is a simulation (no actual audio is produced). */
   simulatedPlayback: boolean;
   url?: string;
+  /** Part of a longer video (a chapter): play from startSec to endSec of it. */
+  startSec?: number;
+  endSec?: number;
 }
 
 /** Reference to artwork — either a remote URL or a generated descriptor. */
@@ -92,7 +95,7 @@ export const PITCH_CLASSES = ['C', 'C♯', 'D', 'E♭', 'E', 'F', 'F♯', 'G', '
  */
 export interface AudioAnalysis {
   trackId: TrackId;
-  source: 'simulated' | 'provider' | 'analyzed' | 'acousticbrainz' | 'measured' | 'none';
+  source: 'simulated' | 'provider' | 'analyzed' | 'acousticbrainz' | 'measured' | 'facts' | 'none';
   /**
    * Direct perceived-emotion estimates with confidence (0..1), when the
    * source provides a better route than the simulated fields. If absent,
@@ -122,7 +125,7 @@ export interface AudioAnalysis {
   spectralCentroidHz?: number;
   /** Measured percussive share of energy (HPSS), 0..1. Simulated data omits it. */
   percussiveRatio?: number;
-  /** Optional learned embedding (e.g. from an audio model). Not used in Phase 1. */
+  /** Sound description (AcousticBrainz timbre, rhythm and style features, engine/soundMap.ts): places a song on the sound map. */
   embedding?: number[];
 }
 
@@ -143,6 +146,13 @@ export type AnalysisProvenance =
       bpmConfidence: number;
       keyConfidence: number;
       method: string;
+    }
+  | {
+      kind: 'facts';
+      /** Public sources whose tempo agreed (see services/songFacts.ts). */
+      bpmSources: string[];
+      keySources: string[];
+      fetchedAt: number;
     }
   | { kind: 'none'; reason: string; fetchedAt: number };
 
@@ -213,4 +223,6 @@ export interface Catalog {
   relationships: Relationship[];
   /** Insertion order — drives stable incremental placement. */
   order: TrackId[];
+  /** Where songs sit by how they sound (real Discover catalog only). */
+  soundMap?: import('../engine/soundMap').SoundMap;
 }

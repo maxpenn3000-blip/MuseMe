@@ -4,10 +4,10 @@
  * playback expression. Same colour identities as the home gradient.
  */
 import { useEffect, useRef, useState } from 'react';
-import { getState, next, prev, setImmersive, setZen, togglePlay, useStore } from '../state/store';
+import { getState, next, prev, setImmersive, setZen, skipBy, togglePlay, useStore } from '../state/store';
 import { isYouTubeTrack } from '../services/userTracks';
 import { useListener } from '../services/listenerClient';
-import { ChevronDownIcon, NextIcon, PauseIcon, PlayIcon, PrevIcon } from './icons';
+import { ChevronDownIcon, NextIcon, PauseIcon, PlayIcon, PrevIcon, Skip10Icon } from './icons';
 
 export function Immersive() {
   const on = useStore((s) => s.immersive);
@@ -86,8 +86,14 @@ export function Immersive() {
         <button className="icon-btn" onClick={prev} aria-label="Previous">
           <PrevIcon />
         </button>
+        <button className="icon-btn" onClick={() => skipBy(-10)} aria-label="Back 10 seconds" title="Back 10 s (J)">
+          <Skip10Icon dir={-1} />
+        </button>
         <button className="icon-btn imm-play" onClick={togglePlay} aria-label={p.playing ? 'Pause' : 'Play'}>
           {p.playing ? <PauseIcon /> : <PlayIcon />}
+        </button>
+        <button className="icon-btn" onClick={() => skipBy(10)} aria-label="Forward 10 seconds" title="Forward 10 s (L)">
+          <Skip10Icon dir={1} />
         </button>
         <button className="icon-btn" onClick={next} aria-label="Next">
           <NextIcon />

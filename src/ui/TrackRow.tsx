@@ -64,6 +64,12 @@ export function TrackRow({
                     <span title="Measured on your PC by Sonic Listener">Measured</span>
                   </>
                 )}
+                {v.analysis.source === 'facts' && (
+                  <>
+                    <span className="dot-sep">·</span>
+                    <span title="Placed from public tempo / key data (Deezer, GetSongBPM…); rough until measured">{Math.round(v.analysis.bpm)} BPM · public data</span>
+                  </>
+                )}
                 {v.analysis.source === 'none' && (
                   <>
                     <span className="dot-sep">·</span>

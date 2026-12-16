@@ -4,7 +4,7 @@
  */
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { focusTrack, importFromYouTube, openSearch, setPanel, useStore, type ImportItem } from '../state/store';
-import { searchVideos, YouTubeError, type SearchResult } from '../services/youtube';
+import { searchPlaylists, searchVideos, wantsPlaylists, YouTubeError, type PlaylistResult, type SearchResult } from '../services/youtube';
 import { trackIdForVideo } from '../services/userTracks';
 import { YouTubeBadge } from './YouTubeBadge';
 
@@ -18,6 +18,75 @@ const STATUS_LABEL: Record<ImportItem['status'], string> = {
 
 // Results per query for this session: a YouTube search costs 1% of the daily quota.
 const cache = new Map<string, SearchResult[]>();
+const plCache = new Map<string, PlaylistResult[]>();
+
+/** Playlists on YouTube for the query: searched at once for album / tape / playlist queries, else on request. */
+function PlaylistResults({ q, apiKey }: { q: string; apiKey: string }) {
+  const k = q.toLowerCase();
+  const [asked, setAsked] = useState(false);
+  const [list, setList] = useState<PlaylistResult[] | null>(plCache.get(k) ?? null);
+  const [err, setErr] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const auto = wantsPlaylists(q);
+  useEffect(() => {
+    setAsked(false);
+    setList(plCache.get(k) ?? null);
+    setErr(null);
+  }, [k]);
+  useEffect(() => {
+    if (!(auto || asked) || plCache.has(k)) return;
+    let live = true;
+    setBusy(true);
+    searchPlaylists(q, apiKey)
+      .then((r) => {
+        plCache.set(k, r);
+        if (live) setList(r);
+      })
+      .catch((e) => live && setErr(e instanceof YouTubeError ? e.message : 'Playlist search failed.'))
+      .finally(() => live && setBusy(false));
+    return () => {
+      live = false;
+    };
+  }, [auto, asked, k, q, apiKey]);
+
+  if (!list && !auto && !asked) {
+    return (
+      <button className="text-btn yt-pl-more" onClick={() => setAsked(true)}>
+        Show playlists and albums for “{q}”
+      </button>
+    );
+  }
+  return (
+    <div className="yt-playlists">
+      <h4>Playlists &amp; albums</h4>
+      {busy && !list && <div className="loading-line" aria-label="Searching YouTube playlists" />}
+      {err && <p className="error-text" role="alert">{err}</p>}
+      {list && list.length === 0 && <p className="muted small">No playlists found.</p>}
+      {list && list.length > 0 && (
+        <ul className="yt-results">
+          {list.map((r) => (
+            <li key={r.playlistId}>
+              <button
+                className="yt-r-main"
+                onClick={() => void importFromYouTube(`https://www.youtube.com/playlist?list=${r.playlistId}`, { play: true })}
+                aria-label={`Play the playlist ${r.title} and add its songs to My Library`}
+              >
+                {r.thumbnail ? <img src={r.thumbnail} alt="" width={128} height={72} loading="lazy" /> : <span className="yt-r-ph" />}
+                <span className="yt-r-text">
+                  <span className="yt-r-title">{r.title}</span>
+                  <span className="yt-r-sub">Playlist · {r.channel}</span>
+                </span>
+              </button>
+              <button className="pill-btn" onClick={() => void importFromYouTube(`https://www.youtube.com/playlist?list=${r.playlistId}`)} aria-label={`Add every song of ${r.title} to My Library`}>
+                + Add all
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
 
 /** Typing pauses longer than this search YouTube (Enter searches at once). */
 export const YT_DEBOUNCE_MS = 900;
@@ -51,7 +120,7 @@ export function ImportStatus() {
 export function YouTubeResults({ query, submitNonce }: { query: string; submitNonce: number }) {
   const key = useStore((s) => s.settings.youtubeApiKey.trim());
   const userTracks = useStore((s) => s.userTracks);
-  const have = useMemo(() => new Set(userTracks.map((r) => r.video.videoId)), [userTracks]);
+  const have = useMemo(() => new Set(userTracks.filter((r) => !r.clip).map((r) => r.video.videoId)), [userTracks]);
   const q = query.trim();
   const [results, setResults] = useState<SearchResult[] | null>(cache.get(q.toLowerCase()) ?? null);
   const [err, setErr] = useState<string | null>(null);
@@ -118,6 +187,7 @@ export function YouTubeResults({ query, submitNonce }: { query: string; submitNo
         <>
           {busy && !results && <div className="loading-line" aria-label="Searching YouTube" />}
           {err && <p className="error-text" role="alert">{err}</p>}
+          <PlaylistResults q={q} apiKey={key} />
           {results && results.length === 0 && <p className="muted small">No music videos found.</p>}
           {results && results.length > 0 && (
             <ul className="yt-results">
