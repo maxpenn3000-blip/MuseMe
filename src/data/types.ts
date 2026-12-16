@@ -53,6 +53,9 @@ export interface ProviderRef {
   /** True when "playback" is a simulation (no actual audio is produced). */
   simulatedPlayback: boolean;
   url?: string;
+  /** Part of a longer video (a chapter): play from startSec to endSec of it. */
+  startSec?: number;
+  endSec?: number;
 }
 
 /** Reference to artwork — either a remote URL or a generated descriptor. */

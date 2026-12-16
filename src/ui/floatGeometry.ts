@@ -1,9 +1,17 @@
 /** Geometry of the floating YouTube window (pure; unit-tested). */
 
-/** Floating window size: as large as fits, 16:9, never below 200×200 (YouTube minimum). */
-export function floatSize(vw: number, vh: number): { w: number; h: number } {
+/** Smallest width the user can resize to (16:9 at YouTube's 200 px minimum height). */
+export const MIN_FLOAT_W = Math.round((200 * 16) / 9);
+
+/**
+ * Floating window size: 16:9, never below 200×200 (YouTube minimum), never
+ * larger than the screen. `preferredW` is the width the user resized it to;
+ * without it, as large as comfortably fits.
+ */
+export function floatSize(vw: number, vh: number, preferredW?: number): { w: number; h: number } {
   const margin = 16;
-  let w = Math.min(vw - 2 * margin, 640, (vh * 0.42 * 16) / 9);
+  const maxW = Math.min(vw - 2 * margin, ((vh - 80) * 16) / 9);
+  let w = preferredW ? Math.min(maxW, Math.max(MIN_FLOAT_W, preferredW)) : Math.min(vw - 2 * margin, 640, (vh * 0.42 * 16) / 9);
   let h = (w * 9) / 16;
   if (h < 200) {
     // keep 200 px of height; letterbox if the screen is too narrow for 16:9 at that height

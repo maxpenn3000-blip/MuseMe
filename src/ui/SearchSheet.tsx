@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { TrackId } from '../data/types';
 import { isNewRelease, searchTracks, trendingScore } from '../engine/search';
-import { addToLibrary, focusTrack, getState, openSearch, requestAddToPlaylist, select, setSearch, useStore } from '../state/store';
+import { addToLibrary, focusTrack, getState, loadTrack, openSearch, requestAddToPlaylist, select, setSearch, useStore } from '../state/store';
 import { CloseIcon, SearchIcon } from './icons';
 import { TrackRow } from './TrackRow';
 import { importFromYouTube } from '../state/store';
@@ -78,11 +78,11 @@ export function SearchSheet() {
 
   if (!open) return null;
 
+  /** Tapping a result adds it to My Library (if it isn't there yet) and plays it. */
   const openTrack = (id: TrackId) => {
-    const s = getState();
-    // Library scope → stay in My Library; Discover scope → show it in Discover.
-    const world = scope === 'library' && s.libraryIds.has(id) ? 'library' : 'discover';
-    focusTrack(id, world);
+    if (!getState().libraryIds.has(id)) addToLibrary(id);
+    loadTrack(id, { autoplay: true });
+    focusTrack(id, 'library');
     select(id);
     openSearch(false);
   };

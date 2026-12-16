@@ -19,11 +19,11 @@
  */
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import { getState, subscribe, updateVideoMeta, useStore, ytReport } from '../state/store';
-import { isYouTubeTrack, videoIdOf } from '../services/userTracks';
+import { clipOf, isYouTubeTrack, videoIdOf } from '../services/userTracks';
 import { YouTubeError } from '../services/youtube';
 import { cachedDiscoverVideo, isDiscoverId, resolveDiscoverVideo } from '../services/discoverCatalog';
 import { videosDetails } from '../services/youtube';
-import { clampCentre, floatSize, settleTarget } from './floatGeometry';
+import { clampCentre, floatSize, MIN_FLOAT_W, settleTarget } from './floatGeometry';
 
 declare global {
   interface Window {
@@ -57,6 +57,26 @@ function loadApi(): Promise<any> {
 
 const SLOT_ORDER = ['np'];
 const FLOAT_KEY = 'sonic-landscape:float-pos:v1';
+/** Popped out: the player floats (movable, resizable) in every view, not only in Immersive. */
+const POP_KEY = 'sonic-landscape:float-popped:v1';
+const SIZE_KEY = 'sonic-landscape:float-size:v1';
+
+function readNum(k: string): number | undefined {
+  try {
+    const v = Number(localStorage.getItem(k));
+    return Number.isFinite(v) && v > 0 ? v : undefined;
+  } catch {
+    return undefined;
+  }
+}
+function writeItem(k: string, v: string | null) {
+  try {
+    if (v === null) localStorage.removeItem(k);
+    else localStorage.setItem(k, v);
+  } catch {
+    /* ignore */
+  }
+}
 
 const ERRORS: Record<number, string> = {
   2: 'YouTube couldn’t play this video (bad id).',
@@ -75,6 +95,12 @@ export function YouTubeHost() {
   const zen = useStore((s) => s.zen);
   const [collapsed, setCollapsed] = useState(false);
   const [dragging, setDragging] = useState(false);
+  const [popped, setPopped] = useState(() => readNum(POP_KEY) === 1);
+  const poppedRef = useRef(popped);
+  poppedRef.current = popped;
+  // width the user resized the floating window to (height follows at 16:9)
+  const sizeRef = useRef<{ w?: number; resize: null | { x0: number; w0: number; left: number; top: number } }>({ w: readNum(SIZE_KEY), resize: null });
+  const curSize = () => floatSize(window.innerWidth, window.innerHeight, sizeRef.current.w);
   // floating window: centre position (px), target, velocity
   const fl = useRef({ x: NaN, y: NaN, tx: NaN, ty: NaN, vx: 0, vy: 0, drag: null as null | { dx: number; dy: number; lastX: number; lastY: number; lastT: number; vx: number; vy: number } });
   const boxRef = useRef<HTMLDivElement>(null);
@@ -83,9 +109,12 @@ export function YouTubeHost() {
   const readyRef = useRef(false);
   const loadedRef = useRef<string | null>(null);
   const resolvingRef = useRef<string | null>(null);
+  // chapter songs: the part of the video that is "the song" (seconds into the video)
+  const clipRef = useRef<{ start: number; end?: number }>({ start: 0 });
+  const endedRef = useRef(false);
   const active = isYt && hasKey;
   const shown = active && !collapsed;
-  const floating = shown && immersive;
+  const floating = shown && (immersive || popped);
 
   // Asking to play brings a collapsed player back (it must be visible to play).
   useEffect(() => {
@@ -98,7 +127,7 @@ export function YouTubeHost() {
     let raf = 0;
     const box = boxRef.current!;
     const place = () => {
-      if (getState().immersive) {
+      if (getState().immersive || poppedRef.current) {
         placeFloat(box);
         raf = requestAnimationFrame(place);
         return;
@@ -134,12 +163,12 @@ export function YouTubeHost() {
     };
     place();
     return () => cancelAnimationFrame(raf);
-  }, [shown]);
+  }, [shown, popped]);
 
   function placeFloat(box: HTMLDivElement) {
     const vw = window.innerWidth;
     const vh = window.innerHeight;
-    const size = floatSize(vw, vh);
+    const size = curSize();
     const f = fl.current;
     if (Number.isNaN(f.x)) {
       let start = { x: vw / 2, y: vh / 2 };
@@ -194,7 +223,7 @@ export function YouTubeHost() {
     d.lastX = e.clientX;
     d.lastY = e.clientY;
     d.lastT = now;
-    const size = floatSize(window.innerWidth, window.innerHeight);
+    const size = curSize();
     const c = clampCentre({ x: e.clientX - d.dx, y: e.clientY - d.dy }, window.innerWidth, window.innerHeight, size);
     f.x = f.tx = c.x;
     f.y = f.ty = c.y;
@@ -209,7 +238,7 @@ export function YouTubeHost() {
     const vh = window.innerHeight;
     // a pause before letting go means no fling
     const still = performance.now() - d.lastT > 80;
-    const t = settleTarget({ x: f.x, y: f.y }, still ? { x: 0, y: 0 } : { x: d.vx, y: d.vy }, vw, vh, floatSize(vw, vh));
+    const t = settleTarget({ x: f.x, y: f.y }, still ? { x: 0, y: 0 } : { x: d.vx, y: d.vy }, vw, vh, curSize());
     f.tx = t.x;
     f.ty = t.y;
     try {
@@ -222,9 +251,55 @@ export function YouTubeHost() {
     const f = fl.current;
     const vw = window.innerWidth;
     const vh = window.innerHeight;
-    const t = clampCentre({ x: f.tx + dx, y: f.ty + dy }, vw, vh, floatSize(vw, vh));
+    const t = clampCentre({ x: f.tx + dx, y: f.ty + dy }, vw, vh, curSize());
     f.tx = t.x;
     f.ty = t.y;
+  };
+
+  // Resizing: drag the corner handle; the window's top-left corner stays put.
+  const onResizeDown = (e: import('react').PointerEvent) => {
+    (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+    const size = curSize();
+    const f = fl.current;
+    sizeRef.current.resize = { x0: e.clientX, w0: size.w, left: f.x - size.w / 2, top: f.y - size.h / 2 };
+    setDragging(true);
+  };
+  const onResizeMove = (e: import('react').PointerEvent) => {
+    const r = sizeRef.current.resize;
+    if (!r) return;
+    sizeRef.current.w = Math.max(MIN_FLOAT_W, r.w0 + (e.clientX - r.x0));
+    const size = curSize();
+    const f = fl.current;
+    f.x = f.tx = r.left + size.w / 2;
+    f.y = f.ty = r.top + size.h / 2;
+  };
+  const onResizeUp = () => {
+    if (!sizeRef.current.resize) return;
+    sizeRef.current.resize = null;
+    setDragging(false);
+    const w = curSize().w;
+    sizeRef.current.w = w;
+    writeItem(SIZE_KEY, String(Math.round(w)));
+    const f = fl.current;
+    writeItem(FLOAT_KEY, JSON.stringify({ fx: f.tx / window.innerWidth, fy: f.ty / window.innerHeight }));
+  };
+  const resizeBy = (dw: number) => {
+    sizeRef.current.w = Math.max(MIN_FLOAT_W, curSize().w + dw);
+    writeItem(SIZE_KEY, String(Math.round(curSize().w)));
+  };
+
+  const popOut = (on: boolean) => {
+    if (on) {
+      // start floating where the player is now, so it doesn't jump
+      const r = boxRef.current?.getBoundingClientRect();
+      if (r && r.width > 0) {
+        if (!sizeRef.current.w) sizeRef.current.w = Math.max(MIN_FLOAT_W, r.width);
+        const c = clampCentre({ x: r.left + r.width / 2, y: r.top + r.height / 2 }, window.innerWidth, window.innerHeight, curSize());
+        Object.assign(fl.current, { x: c.x, y: c.y, tx: c.x, ty: c.y, vx: 0, vy: 0 });
+      }
+    }
+    setPopped(on);
+    writeItem(POP_KEY, on ? '1' : null);
   };
 
   // Create the player once it is first needed.
@@ -246,9 +321,10 @@ export function YouTubeHost() {
             },
             onStateChange: (e: any) => {
               const p = playerRef.current;
-              if (e.data === 1) ytReport({ playing: true, duration: p?.getDuration?.() || undefined });
+              const whole = clipRef.current.start === 0 && clipRef.current.end === undefined;
+              if (e.data === 1) ytReport({ playing: true, duration: whole ? p?.getDuration?.() || undefined : undefined });
               else if (e.data === 2) ytReport({ playing: false });
-              else if (e.data === 0) ytReport({ ended: true });
+              else if (e.data === 0) reportEnded();
             },
             onError: (e: any) => ytReport({ error: ERRORS[e.data] ?? 'YouTube couldn’t play this video.' }),
           },
@@ -260,6 +336,12 @@ export function YouTubeHost() {
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [active]);
+
+  function reportEnded() {
+    if (endedRef.current) return;
+    endedRef.current = true;
+    ytReport({ ended: true });
+  }
 
   // Store → player.
   async function sync() {
@@ -290,12 +372,17 @@ export function YouTubeHost() {
       if (loadedRef.current) p.pauseVideo?.();
       return;
     }
-    if (loadedRef.current !== vid) {
-      loadedRef.current = vid;
+    const clip = clipOf(t) ?? { start: 0 };
+    const loadKey = `${vid}@${clip.start}`;
+    if (loadedRef.current !== loadKey) {
+      loadedRef.current = loadKey;
+      clipRef.current = clip;
+      endedRef.current = false;
       await ensureKidsStatus(t!.id, vid);
-      if (loadedRef.current !== vid) return;
-      if (s.player.playing && document.visibilityState === 'visible') p.loadVideoById({ videoId: vid, startSeconds: s.player.position });
-      else p.cueVideoById({ videoId: vid, startSeconds: s.player.position });
+      if (loadedRef.current !== loadKey) return;
+      const opts = { videoId: vid, startSeconds: clip.start + s.player.position, ...(clip.end !== undefined ? { endSeconds: clip.end } : {}) };
+      if (s.player.playing && document.visibilityState === 'visible') p.loadVideoById(opts);
+      else p.cueVideoById(opts);
       return;
     }
     const state = p.getPlayerState?.();
@@ -309,7 +396,8 @@ export function YouTubeHost() {
       const s = getState();
       if (s.player.seekNonce !== lastNonce) {
         lastNonce = s.player.seekNonce;
-        playerRef.current?.seekTo?.(s.player.position, true);
+        endedRef.current = false;
+        playerRef.current?.seekTo?.(clipRef.current.start + s.player.position, true);
       }
       void sync();
     });
@@ -317,7 +405,11 @@ export function YouTubeHost() {
     const iv = window.setInterval(() => {
       const p = playerRef.current;
       if (!p || !readyRef.current || !loadedRef.current) return;
-      if (p.getPlayerState?.() === 1) ytReport({ position: p.getCurrentTime() });
+      if (p.getPlayerState?.() !== 1) return;
+      const now = p.getCurrentTime();
+      const { start, end } = clipRef.current;
+      if (end !== undefined && now >= end - 0.3) reportEnded();
+      else ytReport({ position: Math.max(0, now - start) });
     }, 250);
     // no background playback
     const onVis = () => {
@@ -376,6 +468,35 @@ export function YouTubeHost() {
           <span aria-hidden="true" />
         </button>
       )}
+      {floating && (
+        <button
+          className="yt-resize"
+          onPointerDown={onResizeDown}
+          onPointerMove={onResizeMove}
+          onPointerUp={onResizeUp}
+          onPointerCancel={onResizeUp}
+          onKeyDown={(e) => {
+            if (e.key === 'ArrowRight' || e.key === 'ArrowDown' || e.key === '+' || e.key === '=') resizeBy(40);
+            else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp' || e.key === '-') resizeBy(-40);
+            else return;
+            e.preventDefault();
+          }}
+          aria-label="Resize the player (drag, or use arrow keys)"
+          title="Drag to resize"
+        >
+          <span aria-hidden="true" />
+        </button>
+      )}
+      {shown && !immersive && (
+        <button
+          className="yt-pop"
+          onClick={() => popOut(!popped)}
+          aria-label={popped ? 'Put the player back in its place' : 'Pop the player out: move and resize it anywhere'}
+          title={popped ? 'Put back' : 'Pop out (move & resize)'}
+        >
+          {popped ? '⇲' : '⤢'}
+        </button>
+      )}
       <button
         className="yt-collapse"
         onClick={() => {
@@ -403,7 +524,7 @@ async function ensureKidsStatus(trackId: string, videoId: string) {
   if (!r || r.video.madeForKids !== null) return;
   try {
     const d = (await videosDetails([videoId], getState().settings.youtubeApiKey.trim())).get(videoId);
-    if (d) updateVideoMeta(trackId, { madeForKids: d.madeForKids, durationSec: d.durationSec ?? r.video.durationSec });
+    if (d) updateVideoMeta(trackId, { madeForKids: d.madeForKids, durationSec: d.durationSec ?? r.video.durationSec, ...(r.video.chapters === undefined ? { chapters: d.chapters } : {}) });
   } catch {
     /* the privacy-enhanced host is used either way */
   }

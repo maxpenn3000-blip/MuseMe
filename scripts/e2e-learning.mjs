@@ -67,7 +67,7 @@ await page.keyboard.press('Escape');
 // key, then play it here
 await page.getByRole('button', { name: 'Context and settings' }).click();
 await page.getByLabel('YouTube Data API key').fill('test-key-not-real');
-await page.locator('.key-row').getByRole('button', { name: 'Save' }).click();
+await page.locator('.key-row').filter({ has: page.getByLabel('YouTube Data API key') }).getByRole('button', { name: 'Save' }).click();
 await page.getByRole('button', { name: 'Close settings' }).click();
 await page.evaluate((id) => window.__sonic.play('yt:' + id), VID);
 await page.waitForFunction(() => window.__yt && window.__yt.state === 1, null, { timeout: 8000 });

@@ -26,6 +26,16 @@ async function newPage(opts = {}) {
   const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 }, deviceScaleFactor: 1, ...opts });
   // these checks use the fictional demo catalog (stable ids); real Discover has its own test
   await ctx.addInitScript(() => localStorage.setItem('sonic-landscape:demo', '1'));
+  // Wikipedia (song descriptions): canned answers, never the real site
+  await ctx.route('https://en.wikipedia.org/**', (r) => {
+    const q = new URL(r.request().url()).searchParams.get('gsrsearch') ?? '';
+    const pages = /someone like you/i.test(q) && /adele/i.test(q)
+      ? [{ title: 'Someone Like You (Adele song)', index: 1, description: '2011 single by Adele', extract: '"Someone Like You" is a song by English singer-songwriter Adele, from her second studio album, 21.' }]
+      : /adele/i.test(q)
+      ? [{ title: 'Adele', index: 1, description: 'English singer-songwriter (born 1988)', extract: 'Adele Laurie Blue Adkins is an English singer-songwriter.' }]
+      : [];
+    r.fulfill({ contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify({ query: { pages } }) });
+  });
   const page = await ctx.newPage();
   const errors = [];
   page.on('pageerror', (e) => errors.push(e.message));
@@ -333,8 +343,15 @@ for (const [name, device] of [
   const camBefore = await page.evaluate(() => window.__sonic.camera());
   await page.locator('.mini-player .mp-time').click(); // tapping anywhere on the mini-player
   check('Tapping the mini-player opens Now Playing', await page.locator('.now-playing').isVisible());
-  check('Now Playing shows title, progress and controls', (await page.locator('.np-title-text h2').textContent()).length > 0 && (await page.locator('.np-progress input[type=range]').count()) === 1 && (await page.locator('.np-controls button').count()) === 5);
-  check('Now Playing says playback is simulated', /Simulated playback/.test(await page.locator('.np-sim').textContent()));
+  check('Now Playing shows title, progress and controls', (await page.locator('.np-title-text h2').textContent()).length > 0 && (await page.locator('.np-progress input[type=range]').count()) === 1 && (await page.locator('.np-controls button').count()) === 7);
+  check('Now Playing hides the mechanics (no provenance note) and has ±10 s skip', (await page.locator('.np-sim').count()) === 0 && (await page.locator('.np-controls button[aria-label="Forward 10 seconds"]').count()) === 1);
+  {
+    const before = await page.locator('.np-progress input').inputValue();
+    await page.locator('.np-controls button[aria-label="Forward 10 seconds"]').click();
+    await page.waitForTimeout(150);
+    const after = await page.locator('.np-progress input').inputValue();
+    check('Forward 10 s moves the position on by about 10 s', Number(after) - Number(before) >= 9 && Number(after) - Number(before) <= 12);
+  }
   await page.locator('.np-controls button[aria-label="Repeat off"]').click();
   check('Repeat cycles to "all"', await page.locator('.np-controls button[aria-label="Repeat all"]').isVisible());
   await page.locator('.np-controls button[aria-label="Next"]').click();
@@ -495,8 +512,8 @@ for (const [name, device] of [
       const set = (s) => { y.state = s; opts.events.onStateChange({ data: s });
         clearInterval(iv); if (s === 1) iv = setInterval(() => (y.time += 0.25), 250); };
       Object.assign(this, {
-        loadVideoById: (o) => { y.calls.push(['load', o.videoId]); y.time = o.startSeconds || 0; setTimeout(() => set(1), 30); },
-        cueVideoById: (o) => { y.calls.push(['cue', o.videoId]); set(5); },
+        loadVideoById: (o) => { y.calls.push(['load', o.videoId, o.startSeconds, o.endSeconds]); y.time = o.startSeconds || 0; setTimeout(() => set(1), 30); },
+        cueVideoById: (o) => { y.calls.push(['cue', o.videoId, o.startSeconds, o.endSeconds]); y.time = o.startSeconds || 0; set(5); },
         playVideo: () => { y.calls.push(['play']); set(1); },
         pauseVideo: () => { y.calls.push(['pause']); if (y.state === 1) set(2); },
         seekTo: (t) => { y.calls.push(['seek', t]); y.time = t; },
@@ -515,10 +532,15 @@ for (const [name, device] of [
     });
     await ctx.route('https://www.googleapis.com/youtube/v3/**', (r) => {
       const u = new URL(r.request().url());
+      if (u.pathname.endsWith('/search') && u.searchParams.get('type') === 'playlist')
+        return r.fulfill({ json: { items: [{ id: { playlistId: 'PLmezzanine0' }, snippet: { title: 'Mezzanine (Full Album)', channelTitle: 'Massive Attack', thumbnails: {} } }] } });
       if (u.pathname.endsWith('/search'))
         return r.fulfill({ json: { items: [{ id: { videoId: VIDS.search }, snippet: { title: 'Teardrop', channelTitle: 'Massive Attack - Topic', thumbnails: {} } }] } });
+      if (u.pathname.endsWith('/playlists')) return r.fulfill({ json: { items: [{ snippet: { title: 'Mezzanine (Full Album)' } }] } });
+      if (u.pathname.endsWith('/playlistItems')) return r.fulfill({ json: { items: [{ contentDetails: { videoId: VIDS.search } }, { contentDetails: { videoId: 'angelvideo1' } }] } });
       const ids = u.searchParams.get('id').split(',');
-      return r.fulfill({ json: { items: ids.map((id) => ({ id, snippet: { title: id === VIDS.search ? 'Teardrop' : 'Adele - Someone Like You', channelTitle: 'x' }, contentDetails: { duration: 'PT4M45S' }, status: { madeForKids: false } })) } });
+      const titles = { [VIDS.search]: 'Teardrop', angelvideo1: 'Massive Attack - Angel' };
+      return r.fulfill({ json: { items: ids.map((id) => ({ id, snippet: { title: titles[id] ?? 'Adele - Someone Like You', channelTitle: 'x', description: id === VIDS.adele ? 'Lyrics below\n0:00 Verse\n1:30 Chorus\n3:00 Bridge' : '' }, contentDetails: { duration: 'PT4M45S' }, status: { madeForKids: false } })) } });
     });
     const map = { 'Someone Like You': 'Someone_Like_You', Teardrop: 'Teardrop' };
     await ctx.route('https://musicbrainz.org/**', (r) => {
@@ -568,7 +590,7 @@ for (const [name, device] of [
   // add a key in Settings
   await page.getByRole('button', { name: 'Context and settings' }).click();
   await page.getByLabel('YouTube Data API key').fill('test-key-not-real');
-  await page.locator('.key-row').getByRole('button', { name: 'Save' }).click();
+  await page.locator('.key-row').filter({ has: page.getByLabel('YouTube Data API key') }).getByRole('button', { name: 'Save' }).click();
   await page.getByRole('button', { name: 'Close settings' }).click();
   await page.locator('.mini-player .mp-track').click(); // opens Now Playing
   await settle(page, 400);
@@ -707,6 +729,56 @@ for (const [name, device] of [
   await page.getByRole('button', { name: 'Remove song' }).click();
   await settle(page, 300);
   check('YouTube: Remove song deletes it', (await page.evaluate((id) => window.__sonic.track('yt:' + id), VIDS.unknown)) === null);
+
+  // playlists in search: album-ish queries also find playlists; tapping one adds and plays it, and files it as a playlist
+  await page.keyboard.press('Escape').catch(() => {});
+  await page.getByRole('button', { name: 'Search', exact: true }).click();
+  await page.locator('.search-field input').fill('mezzanine album');
+  await page.locator('.yt-playlists li').first().waitFor({ timeout: 8000 });
+  check('YouTube: search finds playlists and albums', (await page.locator('.yt-playlists li').count()) >= 1);
+  await page.locator('.yt-playlists .yt-r-main').first().click();
+  await page.waitForFunction(() => /Mezzanine/.test(localStorage.getItem('sonic-landscape:playlists:v1') ?? ''), null, { timeout: 8000 });
+  await page.waitForFunction(() => !!window.__sonic.track('yt:angelvideo1'), null, { timeout: 8000 });
+  pl = await page.evaluate(() => window.__sonic.player());
+  check('YouTube: a playlist result adds its songs, plays them, and becomes a playlist here', pl.queueLabel === 'Mezzanine (Full Album)' && pl.queue.includes('yt:angelvideo1'), pl.queueLabel);
+  await page.keyboard.press('Escape').catch(() => {});
+
+  // song description, chapters, pop-out window
+  await page.evaluate((id) => window.__sonic.play('yt:' + id), VIDS.adele);
+  await settle(page, 300);
+  await page.locator('.mini-player .mp-track').click();
+  await page.locator('.np-about a', { hasText: 'Wikipedia' }).first().waitFor({ timeout: 8000 });
+  check('Now Playing describes the song from Wikipedia, with a link back', /from her second studio album, 21/.test(await page.locator('.np-about').textContent()));
+  await page.locator('.np-chapters li').first().waitFor({ timeout: 8000 });
+  check('Now Playing lists the video’s chapters', (await page.locator('.np-chapters li').count()) === 3 && /Chorus/.test(await page.locator('.np-chapters').textContent()));
+  await page.locator('.np-chapters li', { hasText: 'Bridge' }).locator('button').click();
+  await settle(page, 300);
+  pl = await page.evaluate(() => window.__sonic.player());
+  check('Tapping a chapter jumps to it', Math.abs(pl.position - 180) < 2, `${pl.position.toFixed(1)} s`);
+  const libBefore = await page.evaluate(() => window.__sonic.libraryCount());
+  await page.getByRole('button', { name: /Add the 3 chapters as songs/ }).click();
+  await page.waitForFunction((n) => window.__sonic.libraryCount() === n + 3, libBefore, { timeout: 8000 });
+  check('Chapters become songs of their own, in My Library', true);
+  await page.evaluate((id) => window.__sonic.play('yt:' + id + '~90'), VIDS.adele);
+  await page.waitForFunction(() => window.__yt.calls.some((c) => c[0] === 'load' && c[2] === 90 && c[3] === 180), null, { timeout: 8000 });
+  const chap = await page.evaluate((id) => window.__sonic.track('yt:' + id + '~90'), VIDS.adele);
+  check('A chapter song plays only its part of the video (1:30–3:00)', chap.durationSec === 90, JSON.stringify({ d: chap.durationSec }));
+  await page.locator('.yt-pop').click();
+  await settle(page, 600);
+  const popped = await page.evaluate(() => document.querySelector('.yt-host').className);
+  check('The player pops out to float in any view', /floating/.test(popped), popped);
+  const r0 = await page.evaluate(() => document.querySelector('.yt-host').getBoundingClientRect().toJSON());
+  const handle = await page.locator('.yt-resize').boundingBox();
+  await page.mouse.move(handle.x + handle.width / 2, handle.y + handle.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(handle.x + 160, handle.y + 60, { steps: 8 });
+  await page.mouse.up();
+  await settle(page, 600);
+  const r1 = await page.evaluate(() => document.querySelector('.yt-host').getBoundingClientRect().toJSON());
+  check('Dragging the corner resizes the player (16:9, ≥200 high)', r1.width > r0.width + 100 && r1.height >= 200 && Math.abs(r1.width / r1.height - 16 / 9) < 0.03, `${Math.round(r0.width)}→${Math.round(r1.width)}×${Math.round(r1.height)}`);
+  await page.locator('.yt-pop').click();
+  await page.getByRole('button', { name: 'Back to the landscape' }).click().catch(() => {});
+  await settle(page, 300);
   const leaked = await page.evaluate(() => JSON.stringify(localStorage));
   check('YouTube: no audio/video is cached, only metadata', !/blob:|data:audio|data:video/.test(leaked) && leaked.length < 200000, `${(leaked.length / 1024).toFixed(1)} KB stored`);
   check('No runtime errors (YouTube)', errors.length === 0, errors.slice(0, 3).join(' | '));

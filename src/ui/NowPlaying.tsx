@@ -1,11 +1,14 @@
-import { useEffect, useMemo, useRef, type CSSProperties } from 'react';
+import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
+import { cachedSongInfo, songInfo, type SongInfo } from '../services/songInfo';
 import type { TrackId } from '../data/types';
 import { linearToCss, mixRgb, type RGB } from '../engine/color';
 import { similarity } from '../engine/fingerprint';
 import { upNext } from '../engine/queue';
 import { RELATION_LABEL } from '../engine/relationships';
 import {
+  addChapterSongs,
   cyclePlayerRepeat,
+  ensureChapters,
   focusTrack,
   getState,
   inspect,
@@ -17,6 +20,7 @@ import {
   seek,
   setImmersive,
   setNowPlaying,
+  skipBy,
   toast,
   toggleLike,
   togglePlay,
@@ -24,8 +28,7 @@ import {
   useStore,
 } from '../state/store';
 import { artworkCss, formatDuration } from './artwork';
-import { isYouTubeTrack } from '../services/userTracks';
-import { YouTubeBadge } from './YouTubeBadge';
+import { isYouTubeTrack, trackIdForChapter } from '../services/userTracks';
 import {
   ChevronDownIcon,
   HeartIcon,
@@ -39,6 +42,7 @@ import {
   ShareIcon,
   ImmerseIcon,
   ShuffleIcon,
+  Skip10Icon,
   TargetIcon,
 } from './icons';
 
@@ -83,6 +87,113 @@ function MiniList({ ids, onPick, note }: { ids: TrackId[]; onPick: (id: TrackId,
         );
       })}
     </ul>
+  );
+}
+
+/** A long video's chapters ("bookmarks"): jump between them, or make them songs of their own. */
+function Chapters({ id }: { id: TrackId }) {
+  const rec = useStore((s) => s.userTracks.find((r) => r.id === id));
+  const position = useStore((s) => s.player.position);
+  const libraryIds = useStore((s) => s.libraryIds);
+  useEffect(() => {
+    void ensureChapters(id);
+  }, [id]);
+  const chapters = rec?.video.chapters ?? [];
+  if (!rec || !chapters.length) return null;
+  const clip = rec.clip;
+  // where we are, in seconds into the whole video
+  const at = (clip?.start ?? 0) + position;
+  let current = 0;
+  for (let i = 0; i < chapters.length; i++) if (chapters[i].start <= at + 0.5) current = i;
+  const allAdded = chapters.every((c) => libraryIds.has(trackIdForChapter(rec.video.videoId, c.start)));
+  const total = rec.video.durationSec ?? 0;
+  const jump = (start: number) => {
+    const part = trackIdForChapter(rec.video.videoId, start);
+    if (clip) {
+      // in a chapter song: go to that part's own song
+      if (getState().index?.get(part)) loadTrack(part, { autoplay: true });
+      return;
+    }
+    if (total) seek(start / total);
+    if (!getState().player.playing) togglePlay();
+  };
+  return (
+    <div className="section np-chapters">
+      <h3>
+        Chapters <span className="count">{chapters.length}</span>
+      </h3>
+      <ol>
+        {chapters.map((c, i) => (
+          <li key={c.start} className={i === current ? 'on' : ''}>
+            <button onClick={() => jump(c.start)} aria-current={i === current ? 'true' : undefined}>
+              <span className="ch-time">{formatDuration(c.start)}</span>
+              <span className="ch-title">{c.title}</span>
+            </button>
+          </li>
+        ))}
+      </ol>
+      {!clip && (
+        <button className="pill-btn" onClick={() => void addChapterSongs(id)} disabled={allAdded}>
+          {allAdded ? 'Chapters are in My Library' : `Add the ${chapters.length} chapters as songs`}
+        </button>
+      )}
+    </div>
+  );
+}
+
+/** What's playing, in words: Wikipedia first, Claude (web search) when Wikipedia has nothing. */
+function AboutSong({ id, title, artist }: { id: TrackId; title: string; artist: string }) {
+  const apiKey = useStore((s) => s.settings.anthropicApiKey.trim());
+  const rec = useStore((s) => s.userTracks.find((r) => r.id === id));
+  const [info, setInfo] = useState<SongInfo | null>(() => cachedSongInfo(id));
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    let live = true;
+    setInfo(cachedSongInfo(id));
+    setBusy(true);
+    songInfo({ id, title, artist, youtubeTitle: rec?.video.rawTitle, channel: rec?.video.channel }, apiKey)
+      .then((i) => live && setInfo(i))
+      .catch(() => undefined)
+      .finally(() => live && setBusy(false));
+    return () => {
+      live = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [id, title, artist, apiKey]);
+
+  const main = info?.song ?? null;
+  return (
+    <div className="np-about" aria-live="polite" aria-busy={busy}>
+      {busy && !info && <div className="loading-line" aria-label="Looking up this song" />}
+      {main && (
+        <p>
+          {main.text}{' '}
+          <a href={main.url} target="_blank" rel="noreferrer" className="np-src">Wikipedia</a>
+        </p>
+      )}
+      {!main && info?.ai && (
+        <p>
+          {info.ai.text}{' '}
+          {info.ai.sources.map((s, i) => (
+            <a key={s.url} href={s.url} target="_blank" rel="noreferrer" className="np-src" title={s.title}>
+              {i === 0 ? 'Sources: ' : ''}
+              {new URL(s.url).hostname.replace(/^www\./, '')}
+            </a>
+          ))}
+          <span className="np-src muted"> · written by Claude</span>
+        </p>
+      )}
+      {info?.artist && (
+        <details className="np-artist" open={!main && !info.ai}>
+          <summary>About {info.artist.title}</summary>
+          <p>
+            {info.artist.text}{' '}
+            <a href={info.artist.url} target="_blank" rel="noreferrer" className="np-src">Wikipedia</a>
+          </p>
+        </details>
+      )}
+      {info?.note && !main && !info.ai && <p className="muted small">{info.note}</p>}
+    </div>
   );
 }
 
@@ -184,9 +295,11 @@ export function NowPlaying() {
             </button>
           </div>
 
-          <p className="np-sim" role="note">
-            {p.notice ? p.notice : yt ? <>Playing from <YouTubeBadge /> in its own player. Colour comes from measurements of this song; with Sonic Listener connected, the landscape follows this audio.</> : 'Simulated playback — progress is a timer, no audio is streaming'}
-          </p>
+          {p.notice && (
+            <p className="np-sim" role="note">
+              {p.notice}
+            </p>
+          )}
 
           <div className="np-progress">
             <input
@@ -213,8 +326,14 @@ export function NowPlaying() {
             <button className="icon-btn big" onClick={prev} aria-label="Previous">
               <PrevIcon width={28} height={28} />
             </button>
+            <button className="icon-btn" onClick={() => skipBy(-10)} aria-label="Back 10 seconds" title="Back 10 s (← or J)">
+              <Skip10Icon dir={-1} width={26} height={26} />
+            </button>
             <button className="icon-btn np-play" onClick={togglePlay} disabled={!playable} aria-label={p.playing ? 'Pause' : 'Play'}>
               {p.playing ? <PauseIcon width={30} height={30} /> : <PlayIcon width={30} height={30} />}
+            </button>
+            <button className="icon-btn" onClick={() => skipBy(10)} aria-label="Forward 10 seconds" title="Forward 10 s (→ or L)">
+              <Skip10Icon dir={1} width={26} height={26} />
             </button>
             <button className="icon-btn big" onClick={next} aria-label="Next">
               <NextIcon width={28} height={28} />
@@ -243,10 +362,13 @@ export function NowPlaying() {
               <ImmerseIcon /> <span>Immerse</span>
             </button>
           </div>
+
+          {!v.track.simulated && <AboutSong id={v.track.id} title={v.track.title} artist={v.artistName} />}
         </div>
       </div>
 
       <div className="np-related">
+        {yt && <Chapters id={v.track.id} />}
         {qn.length > 0 && (
           <div className="section">
             <h3>Up next {p.shuffle ? '· shuffled' : ''}</h3>
@@ -267,9 +389,7 @@ export function NowPlaying() {
             onPick={(id) => loadTrack(id, { autoplay: true })}
           />
         </div>
-        <p className="provenance">
-          {yt ? 'Audio and video are streamed by YouTube in its own player. Nothing is downloaded or stored.' : 'Simulated catalog and playback. No real music provider is connected.'}
-        </p>
+        {!yt && <p className="provenance">Simulated catalog and playback. No real music provider is connected.</p>}
       </div>
     </section>
   );

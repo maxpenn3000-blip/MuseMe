@@ -155,3 +155,14 @@ export const ImmerseIcon = (p: SVGProps<SVGSVGElement>) => (
     <path d="M3 7c2.5-3 5.5-3 9 0s6.5 3 9 0" opacity=".55" />
   </svg>
 );
+
+/** Circular arrow with "10" inside: skip back (dir -1) or forward (dir 1). */
+export const Skip10Icon = ({ dir, ...p }: SVGProps<SVGSVGElement> & { dir: 1 | -1 }) => (
+  <svg {...base(p)}>
+    <g transform={dir < 0 ? 'translate(24 0) scale(-1 1)' : undefined}>
+      <path d="M19.5 12a7.5 7.5 0 1 1-2.2-5.3" />
+      <path d="M19.5 3.5v3.7h-3.7" />
+    </g>
+    <text x="12" y="15.2" textAnchor="middle" fontSize="7.5" fontWeight="700" fill="currentColor" stroke="none" fontFamily="system-ui, sans-serif">10</text>
+  </svg>
+);

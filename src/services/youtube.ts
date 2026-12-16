@@ -25,6 +25,52 @@ export interface YouTubeVideo {
   madeForKids: boolean | null;
   /** When this metadata was fetched (ms). Refresh or delete after 30 days. */
   fetchedAt: number;
+  /** Chapters from the video's description; [] = looked up, none; undefined = not looked up yet. */
+  chapters?: Chapter[];
+}
+
+export interface Chapter {
+  /** Seconds from the start of the video. */
+  start: number;
+  title: string;
+}
+
+/* ───────────── chapters ───────────── */
+
+const TIME = /(?:^|[\s(\[])((?:\d{1,2}:)?\d{1,2}:\d{2})(?=[\s)\]\-–—:|.]|$)/;
+
+function seconds(t: string): number {
+  return t.split(':').reduce((acc, x) => acc * 60 + Number(x), 0);
+}
+
+/**
+ * Chapters as YouTube itself reads them from a description: lines with a
+ * timestamp, the first at 0:00, at least three, in order, each at least
+ * 10 seconds long. Anything else gives [] (no chapters).
+ */
+export function parseChapters(description: string, durationSec: number | null = null): Chapter[] {
+  const out: Chapter[] = [];
+  for (const raw of description.split(/\r?\n/)) {
+    const line = raw.trim();
+    const m = TIME.exec(line);
+    if (!m) continue;
+    const start = seconds(m[1]);
+    let title = (line.slice(0, m.index) + ' ' + line.slice(m.index + m[0].length))
+      .replace(/^\s*\d+[.)]\s+/, '') // "1. " numbering
+      .replace(/^\s*[)\]]/, '') // closing bracket left from "(3:15)" / "[7:40]"
+      .replace(/[(\[]\s*$/, '')
+      .replace(/\s+[)\]]\s*$/, '')
+      .replace(/^[\s\-–—:|.]+|[\s\-–—:|]+$/g, '')
+      .replace(/\s{2,}/g, ' ')
+      .trim();
+    if (!title) title = `Part ${out.length + 1}`;
+    if (out.length && start <= out[out.length - 1].start) continue; // out of order: not a chapter list line
+    out.push({ start, title });
+  }
+  if (out.length < 3 || out[0].start !== 0) return [];
+  for (let i = 1; i < out.length; i++) if (out[i].start - out[i - 1].start < 10) return [];
+  if (durationSec && out[out.length - 1].start >= durationSec - 5) return [];
+  return out;
 }
 
 export const METADATA_MAX_AGE_MS = 30 * 24 * 3600 * 1000;
@@ -213,6 +259,7 @@ export async function videosDetails(ids: string[], key: string, f: Fetch = fetch
         durationSec: isoDuration(it.contentDetails?.duration ?? ''),
         madeForKids: typeof it.status?.madeForKids === 'boolean' ? it.status.madeForKids : null,
         fetchedAt: Date.now(),
+        chapters: parseChapters(it.snippet?.description ?? '', isoDuration(it.contentDetails?.duration ?? '')),
       });
     }
   }
@@ -238,6 +285,29 @@ export async function searchVideos(q: string, key: string, f: Fetch = fetch): Pr
       thumbnail: it.snippet?.thumbnails?.medium?.url ?? `https://i.ytimg.com/vi/${it.id.videoId}/mqdefault.jpg`,
     }));
 }
+
+export interface PlaylistResult {
+  playlistId: string;
+  title: string;
+  channel: string;
+  thumbnail: string;
+}
+
+/** Playlist search (costs 100 quota units per call, like a video search). */
+export async function searchPlaylists(q: string, key: string, f: Fetch = fetch): Promise<PlaylistResult[]> {
+  const j = await dataApi('search', { part: 'snippet', type: 'playlist', maxResults: '8', q }, key, f);
+  return (j.items ?? [])
+    .filter((it: any) => it.id?.playlistId)
+    .map((it: any) => ({
+      playlistId: it.id.playlistId,
+      title: decodeEntities(it.snippet?.title ?? ''),
+      channel: decodeEntities(it.snippet?.channelTitle ?? ''),
+      thumbnail: it.snippet?.thumbnails?.medium?.url ?? '',
+    }));
+}
+
+/** Queries that are probably about a playlist, album or tape: playlists are searched for these at once. */
+export const wantsPlaylists = (q: string) => /\b(playlists?|albums?|mixtapes?|tapes?|mix|ep|lp|compilation|full album|discography)\b/i.test(q);
 
 /** All video ids in a public or unlisted playlist (1 quota unit per 50). */
 export async function playlistVideoIds(playlistId: string, key: string, f: Fetch = fetch, max = 500): Promise<{ title: string; ids: string[] }> {

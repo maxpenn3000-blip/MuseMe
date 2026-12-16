@@ -23,12 +23,13 @@ import {
   focusTrack,
   setNowPlaying,
   setPlaylistsOpen,
+  skipBy,
   toast,
 } from '../state/store';
 import { artworkCss, formatDuration } from './artwork';
 import { isYouTubeTrack } from '../services/userTracks';
 import { YouTubeBadge } from './YouTubeBadge';
-import { CloseIcon, ListIcon, MoodIcon, MoreIcon, NextIcon, PauseIcon, PlayIcon, PrevIcon, SearchIcon, SparkIcon } from './icons';
+import { CloseIcon, ListIcon, MoodIcon, MoreIcon, NextIcon, PauseIcon, PlayIcon, PrevIcon, SearchIcon, Skip10Icon, SparkIcon } from './icons';
 
 // ── Top bar ───────────────────────────────────────────────────────────────
 
@@ -303,6 +304,8 @@ export function SettingsPanel({ rendererKind }: { rendererKind: string }) {
           </div>
         </div>
         <YouTubeKeySection />
+        <AnthropicKeySection />
+        <GetSongBpmKeySection />
         <ListenerSection />
         <div className="section">
           <h3>Library</h3>
@@ -329,30 +332,30 @@ export function SettingsPanel({ rendererKind }: { rendererKind: string }) {
   );
 }
 
-function YouTubeKeySection() {
-  const key = useStore((s) => s.settings.youtubeApiKey);
+type KeyField = 'youtubeApiKey' | 'anthropicApiKey' | 'getSongBpmKey';
+
+function KeySection({ field, title, intro, placeholder, saved, help }: { field: KeyField; title: string; intro: string; placeholder: string; saved: string; help: import('react').ReactNode }) {
+  const key = useStore((s) => s.settings[field]);
   const [draft, setDraft] = useState(key);
   const [shown, setShown] = useState(false);
   return (
     <div className="section">
-      <h3>YouTube</h3>
-      <p className="muted small">
-        Playing YouTube songs, searching YouTube and importing playlists need a free YouTube Data API key of your own. It stays in this browser only and is sent only to Google.
-      </p>
+      <h3>{title}</h3>
+      <p className="muted small">{intro}</p>
       <form
         className="key-row"
         onSubmit={(e) => {
           e.preventDefault();
-          updateSettings({ youtubeApiKey: draft.trim() });
-          toast(draft.trim() ? 'YouTube key saved on this device' : 'YouTube key removed');
+          updateSettings({ [field]: draft.trim() } as Partial<Record<KeyField, string>>);
+          toast(draft.trim() ? `${saved} saved on this device` : `${saved} removed`);
         }}
       >
         <input
           type={shown ? 'text' : 'password'}
           value={draft}
           onChange={(e) => setDraft(e.target.value)}
-          placeholder="YouTube Data API key"
-          aria-label="YouTube Data API key"
+          placeholder={placeholder}
+          aria-label={placeholder}
           autoComplete="off"
           spellCheck={false}
         />
@@ -361,14 +364,66 @@ function YouTubeKeySection() {
       </form>
       <details className="small muted">
         <summary>How to get a key</summary>
+        {help}
+      </details>
+    </div>
+  );
+}
+
+function YouTubeKeySection() {
+  return (
+    <KeySection
+      field="youtubeApiKey"
+      title="YouTube"
+      intro="Playing YouTube songs, searching YouTube and importing playlists need a free YouTube Data API key of your own. It stays in this browser only and is sent only to Google."
+      placeholder="YouTube Data API key"
+      saved="YouTube key"
+      help={
         <ol>
           <li>Open console.cloud.google.com, create a project, and enable “YouTube Data API v3”.</li>
           <li>Under Credentials, create an API key.</li>
           <li>Restrict it: Application restrictions → Websites, add this site’s address; API restrictions → YouTube Data API v3.</li>
           <li>Paste it here. The free quota allows about 100 searches a day; pasting links costs almost nothing.</li>
         </ol>
-      </details>
-    </div>
+      }
+    />
+  );
+}
+
+function AnthropicKeySection() {
+  return (
+    <KeySection
+      field="anthropicApiKey"
+      title="Song descriptions (Claude)"
+      intro="Now Playing describes each song from Wikipedia, free. When Wikipedia has nothing on a song, Claude can search the web and write a short description instead, if you add an Anthropic API key of your own. Each new song costs a few cents at most, billed to your Anthropic account; answers are kept on this device so a song is never looked up twice. The key stays in this browser and is sent only to Anthropic."
+      placeholder="Anthropic API key"
+      saved="Anthropic key"
+      help={
+        <ol>
+          <li>Sign in at platform.claude.com (a Claude Console account, separate from the Claude app) and add a little credit under Billing.</li>
+          <li>Open API keys and create a key. Setting a monthly spend limit for it is a good idea.</li>
+          <li>Paste it here.</li>
+        </ol>
+      }
+    />
+  );
+}
+
+function GetSongBpmKeySection() {
+  return (
+    <KeySection
+      field="getSongBpmKey"
+      title="Tempo & key lookups (GetSongBPM)"
+      intro="Songs are given tempo and key from several public sources, and a value is only kept when sources agree. Adding a free GetSongBPM key adds their large database as one more source. The key stays in this browser and is sent only to GetSongBPM."
+      placeholder="GetSongBPM API key"
+      saved="GetSongBPM key"
+      help={
+        <ol>
+          <li>Open getsongbpm.com/api and register (free).</li>
+          <li>Copy your API key and paste it here. Tempo data from them is credited in each song’s details.</li>
+        </ol>
+      }
+    />
   );
 }
 
@@ -439,8 +494,14 @@ export function MiniPlayer() {
         <button className="icon-btn" onClick={prev} aria-label="Previous">
           <PrevIcon />
         </button>
+        <button className="icon-btn mp-skip" onClick={() => skipBy(-10)} aria-label="Back 10 seconds" title="Back 10 s (J)">
+          <Skip10Icon dir={-1} />
+        </button>
         <button className="icon-btn play" onClick={togglePlay} aria-label={p.playing ? 'Pause' : 'Play'} disabled={!!p.notice}>
           {p.playing ? <PauseIcon /> : <PlayIcon />}
+        </button>
+        <button className="icon-btn mp-skip" onClick={() => skipBy(10)} aria-label="Forward 10 seconds" title="Forward 10 s (L)">
+          <Skip10Icon dir={1} />
         </button>
         <button className="icon-btn" onClick={next} aria-label="Next">
           <NextIcon />

@@ -260,3 +260,15 @@ describe('floating player geometry', async () => {
     expect(flung.y + size.h / 2).toBeLessThanOrEqual(vh);
   });
 });
+
+describe('resizable floating player', async () => {
+  const { floatSize, MIN_FLOAT_W } = await import('../ui/floatGeometry');
+  it('follows the size the user chose, within the screen and above 200×200', () => {
+    expect(floatSize(1280, 800, 900)).toEqual({ w: 900, h: 506 });
+    expect(floatSize(1280, 800, 50).w).toBe(MIN_FLOAT_W);
+    expect(floatSize(1280, 800, 50).h).toBeGreaterThanOrEqual(200);
+    const big = floatSize(390, 844, 5000);
+    expect(big.w).toBeLessThanOrEqual(390 - 32);
+    expect(big.h).toBeGreaterThanOrEqual(200);
+  });
+});
