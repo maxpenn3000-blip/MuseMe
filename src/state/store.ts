@@ -18,6 +18,7 @@ import type { AudioAnalysis, Catalog } from '../data/types';
 import { betterMeasurement } from '../services/measuredAnalysis';
 import type { Population } from '../engine/calibration';
 import { analyseSong, unanalysed } from '../services/acousticbrainz';
+import { analysisFromFacts, consensus, FACT_SOURCE_LABEL, gatherFacts, readingFromAnalysis, type SongFacts } from '../services/songFacts';
 import { clipOf, isYouTubeTrack, loadUserTracks, mergeUserTracks, saveUserTracks, staleRecords, trackIdForChapter, trackIdForVideo, type UserTrackRecord } from '../services/userTracks';
 import { METADATA_MAX_AGE_MS, oEmbed, parseMusicTitle, parseYouTubeLinks, playlistVideoIds, videosDetails, YouTubeError, type YouTubeVideo } from '../services/youtube';
 
@@ -479,18 +480,36 @@ async function analyseRecord(id: TrackId) {
   const r = state.userTracks.find((x) => x.id === id);
   if (!r) return;
   const analysis = await analyseSong(id, r.title, r.artist);
+  // tempo / key from public sources too, kept when they agree
+  let facts: SongFacts | undefined;
+  try {
+    const dur = r.clip ? r.clip.end - r.clip.start : r.video.durationSec;
+    facts = await gatherFacts({ title: r.title, artist: r.artist, durationSec: dur, existing: analysis, measured: r.measured, getSongBpmKey: state.settings.getSongBpmKey.trim() });
+  } catch {
+    facts = undefined;
+  }
   const now = state.userTracks.find((x) => x.id === id);
   if (!now) return; // removed meanwhile
-  // never replace a measurement from your PC with "unanalysed"
-  const use = analysis.source === 'none' && now.measured ? now.measured : analysis;
+  // never replace a measurement from your PC with "unanalysed"; public facts fill a gap
+  let use = analysis.source === 'none' && now.measured ? now.measured : analysis;
+  const fromFacts = use.source === 'none' && facts ? analysisFromFacts(id, facts) : null;
+  if (fromFacts) use = fromFacts;
   rebuildWith(
-    state.userTracks.map((x) => (x.id === id ? { ...x, analysis: use, status: 'ready' as const } : x)),
+    state.userTracks.map((x) => (x.id === id ? { ...x, analysis: use, status: 'ready' as const, ...(facts ? { facts } : {}) } : x)),
     [id],
   );
-  const ok = analysis.source !== 'none';
+  const ok = use.source !== 'none';
+  const bpm = facts?.consensus.bpm;
+  const factText = bpm ? ` · ${Math.round(bpm.value)} BPM (${bpm.sources.map((s) => FACT_SOURCE_LABEL[s]).join(', ')}${bpm.agreed ? ' agree' : ', one source'})` : '';
   setImport(importKey(r), {
     status: ok ? 'done' : 'unanalysed',
-    message: ok ? 'Colour from AcousticBrainz measurements' : analysis.provenance?.kind === 'none' ? analysis.provenance.reason : 'Not analysed',
+    message: use.source === 'acousticbrainz'
+      ? 'Colour from AcousticBrainz measurements' + factText
+      : use.source === 'facts'
+      ? 'Placed from public tempo / key data' + factText
+      : use.source === 'measured'
+      ? 'Colour from your PC’s measurement'
+      : analysis.provenance?.kind === 'none' ? analysis.provenance.reason : 'Not analysed',
   });
 }
 
@@ -512,10 +531,17 @@ export async function retryAnalysis(id: TrackId, edit?: { title: string; artist:
 export function applyMeasurement(id: TrackId, measured: AudioAnalysis): 'placed' | 'refined' | 'kept' | 'ignored' {
   const r = state.userTracks.find((x) => x.id === id);
   if (!r || r.status === 'pending' || !betterMeasurement(r.measured, measured)) return 'ignored';
-  const takes = r.analysis.source === 'none' || r.analysis.source === 'measured';
+  const takes = r.analysis.source === 'none' || r.analysis.source === 'measured' || r.analysis.source === 'facts';
   const outcome = !takes ? 'kept' : r.analysis.source === 'none' ? 'placed' : 'refined';
+  // the measurement is one more voice in the tempo / key agreement
+  const facts = r.facts
+    ? (() => {
+        const readings = [...r.facts.readings.filter((x) => x.source !== 'listener'), readingFromAnalysis(measured)!];
+        return { readings, consensus: consensus(readings), checkedAt: r.facts.checkedAt };
+      })()
+    : undefined;
   rebuildWith(
-    state.userTracks.map((x) => (x.id === id ? { ...x, measured, analysis: takes ? measured : x.analysis } : x)),
+    state.userTracks.map((x) => (x.id === id ? { ...x, measured, analysis: takes ? measured : x.analysis, ...(facts ? { facts } : {}) } : x)),
     takes ? [id] : [],
   );
   const names = ['C', 'C♯', 'D', 'E♭', 'E', 'F', 'F♯', 'G', 'A♭', 'A', 'B♭', 'B'];
@@ -565,6 +591,8 @@ async function maintainUserTracks() {
     }
   }
   for (const r of state.userTracks.filter((x) => x.status === 'pending')) await analyseRecord(r.id);
+  // grey songs from before public tempo / key lookups existed: try them once
+  for (const r of state.userTracks.filter((x) => x.analysis.source === 'none' && !x.facts && !x.measured)) await analyseRecord(r.id);
 }
 
 /** Update the stored YouTube metadata of a track (duration, Made-for-Kids). */

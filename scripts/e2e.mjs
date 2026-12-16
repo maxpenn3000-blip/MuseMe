@@ -36,6 +36,16 @@ async function newPage(opts = {}) {
       : [];
     r.fulfill({ contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify({ query: { pages } }) });
   });
+  // Deezer (public tempo data, JSONP): only "Angel" by Massive Attack is known
+  await ctx.route('https://api.deezer.com/**', (r) => {
+    const u = new URL(r.request().url());
+    const cb = u.searchParams.get('callback');
+    const q = u.searchParams.get('q') ?? '';
+    const data = u.pathname.startsWith('/track/')
+      ? { id: 77, bpm: 80.1, gain: -9.5, link: 'https://www.deezer.com/track/77' }
+      : /angel/i.test(q) ? { data: [{ id: 77, title: 'Angel', title_short: 'Angel', duration: 285, artist: { name: 'Massive Attack' } }] } : { data: [] };
+    r.fulfill({ contentType: 'text/javascript', body: `${cb}(${JSON.stringify(data)})` });
+  });
   const page = await ctx.newPage();
   const errors = [];
   page.on('pageerror', (e) => errors.push(e.message));
@@ -741,6 +751,8 @@ for (const [name, device] of [
   await page.waitForFunction(() => !!window.__sonic.track('yt:angelvideo1'), null, { timeout: 8000 });
   pl = await page.evaluate(() => window.__sonic.player());
   check('YouTube: a playlist result adds its songs, plays them, and becomes a playlist here', pl.queueLabel === 'Mezzanine (Full Album)' && pl.queue.includes('yt:angelvideo1'), pl.queueLabel);
+  await page.waitForFunction(() => window.__sonic.track('yt:angelvideo1')?.source === 'facts', null, { timeout: 10000 });
+  check('A song AcousticBrainz doesn’t know is placed from public tempo data (Deezer)', (await page.evaluate(() => window.__sonic.track('yt:angelvideo1').source)) === 'facts');
   await page.keyboard.press('Escape').catch(() => {});
 
   // song description, chapters, pop-out window

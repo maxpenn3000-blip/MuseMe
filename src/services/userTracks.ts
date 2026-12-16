@@ -25,6 +25,8 @@ export interface UserTrackRecord {
   /** Sonic Listener's measurement, kept even when another source is used for colour. */
   measured?: AudioAnalysis;
   addedAt: number;
+  /** Tempo / key from public sources and what they agree on (services/songFacts.ts). */
+  facts?: import('./songFacts').SongFacts;
   /** A chapter of a longer video, played as its own song. */
   clip?: { start: number; end: number; parentId: string };
   /** 'pending' while the analysis is being looked up. */

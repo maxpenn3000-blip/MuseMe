@@ -1,3 +1,4 @@
+import { FACT_SOURCE_LABEL, type FactSource } from '../services/songFacts';
 import { useMemo, useState } from 'react';
 import type { AudioAnalysis } from '../data/types';
 import { isYouTubeTrack } from '../services/userTracks';
@@ -68,6 +69,13 @@ function Provenance({ id, a }: { id: string; a: AudioAnalysis }) {
           {a.affect ? ` — arousal ${pct(a.affect.arousal)}, valence ${pct(a.affect.valence)} (low confidence, so the colour is softer)` : ''}. Playing the
           song longer refines it.
         </p>
+      ) : p?.kind === 'facts' ? (
+        <p className="small">
+          Placed from public data: tempo {Math.round(a.bpm)} BPM ({p.bpmSources.map(sourceName).join(', ')}
+          {p.bpmSources.length > 1 ? ' agree' : ' — one source, not yet confirmed'})
+          {p.keySources.length ? `, key ${KEY_NAMES[a.key]} ${a.mode} (${p.keySources.map(sourceName).join(', ')})` : ', key unknown'}. Energy and mood are rough estimates
+          from tempo and loudness, so the colour stays soft. Sonic Listener can measure it properly while it plays.
+        </p>
       ) : (
         <p className="small">
           Not analysed yet{p?.kind === 'none' ? ` (${p.reason.replace(/\.$/, '')})` : ''}. With Sonic Listener connected, play it here for about a minute
@@ -78,6 +86,20 @@ function Provenance({ id, a }: { id: string; a: AudioAnalysis }) {
         <p className="muted small">
           Also measured on your PC: {Math.round(rec.measured.bpm)} BPM, {KEY_NAMES[rec.measured.key]} {rec.measured.mode}. The AcousticBrainz data is kept for the colour.
         </p>
+      )}
+      {rec.facts && rec.facts.readings.length > 0 && (
+        <div className="facts small">
+          <p className="muted small">Tempo and key, by source{rec.facts.consensus.bpm?.agreed ? ' (a value is kept when sources agree)' : ''}:</p>
+          <ul>
+            {rec.facts.readings.map((r) => (
+              <li key={r.source}>
+                {r.url ? <a href={r.url} target="_blank" rel="noreferrer">{FACT_SOURCE_LABEL[r.source]}</a> : FACT_SOURCE_LABEL[r.source]}:{' '}
+                {r.bpm ? `${Math.round(r.bpm)} BPM` : 'no tempo'}
+                {r.key ? ` · ${KEY_NAMES[r.key.tonic]} ${r.key.mode}` : ''}
+              </li>
+            ))}
+          </ul>
+        </div>
       )}
       <p className="muted small">
         YouTube title: “{rec.video.rawTitle}” · {rec.video.channel}. Read as “{rec.title}” by {rec.artist}.
@@ -106,6 +128,8 @@ function Provenance({ id, a }: { id: string; a: AudioAnalysis }) {
     </div>
   );
 }
+
+const sourceName = (s: string) => FACT_SOURCE_LABEL[s as FactSource] ?? s;
 
 export function InspectSheet() {
   const id = useStore((s) => s.inspectId);
@@ -205,7 +229,7 @@ export function InspectSheet() {
           </div>
           <p className="muted small">Strongest moods: {moods.map((m) => `${m.m.label} ${Math.round(m.s * 100)}%`).join(' · ')}</p>
           <p className="provenance">
-            Analysis source: {a.source === 'simulated' ? 'simulated (no audio was analysed)' : a.source === 'acousticbrainz' ? 'AcousticBrainz measurements; valence, danceability, warmth etc. are estimates derived from them' : a.source === 'measured' ? 'measured on your PC by Sonic Listener (tempo, key, brightness, band balance); energy and mood are estimates derived from them' : a.source}
+            Analysis source: {a.source === 'simulated' ? 'simulated (no audio was analysed)' : a.source === 'acousticbrainz' ? 'AcousticBrainz measurements; valence, danceability, warmth etc. are estimates derived from them' : a.source === 'measured' ? 'measured on your PC by Sonic Listener (tempo, key, brightness, band balance); energy and mood are estimates derived from them' : a.source === 'facts' ? 'tempo and key from public sources (Deezer, GetSongBPM…); energy and mood are rough estimates from them' : a.source}
           </p>
         </div>}
 
