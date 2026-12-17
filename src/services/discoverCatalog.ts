@@ -185,6 +185,9 @@ const pending = new Map<string, Promise<string | null>>();
 export function resolveDiscoverVideo(trackId: string, title: string, artist: string, key: string): Promise<string | null> {
   const hit = cachedDiscoverVideo(trackId);
   if (hit) return Promise.resolve(hit);
+  // already looked for and not found (recently): don't spend another search
+  const known = readCache()[trackId];
+  if (known && 'none' in known && Date.now() - known.at < MATCH_MAX_AGE_MS) return Promise.resolve(null);
   const existing = pending.get(trackId);
   if (existing) return existing;
   const p = (async () => {

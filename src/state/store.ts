@@ -8,6 +8,7 @@ import { STARTER_LIBRARY } from '../data/seedTracks';
 import type { LibraryEntry, MoodId, TrackId, WorldId } from '../data/types';
 import { MOOD_BY_ID, moodPath, moodScore } from '../engine/moods';
 import { recommend, type Recommendation } from '../engine/recommend';
+import { buildUpNext, type UpNextMix } from '../engine/upNext';
 import { CatalogIndex } from '../engine/world';
 import { demoMode, realDiscoverProvider, simulatedProvider } from '../services/catalogProvider';
 import { dayPhase, type DayPhase } from '../services/context';
@@ -39,6 +40,8 @@ export interface Settings {
   getSongBpmKey: string;
   /** Show how songs were identified and measured (sources, confidence, lookups). Off: the interface shows music only. */
   showDetails: boolean;
+  /** Up Next: more of the artist, balanced, or more discovery. */
+  upNextMix: UpNextMix;
   reducedMotion: 'system' | 'reduce' | 'full';
   discoveryDirection: DiscoveryDirection;
   dismissedSuggestions: string[];
@@ -62,6 +65,10 @@ export interface PlayerState {
   notice: string | null;
   /** Incremented on every user seek, so a real player knows to jump. */
   seekNonce: number;
+  /** Why each Up Next song was chosen ("More by Tems"…), for queues the app built. */
+  reasons?: Record<TrackId, string>;
+  /** The app built this queue (Up Next): it keeps going when it runs out. */
+  auto?: boolean;
 }
 
 export interface ImportItem {
@@ -124,6 +131,7 @@ const DEFAULT_SETTINGS: Settings = {
   anthropicApiKey: '',
   getSongBpmKey: '',
   showDetails: false,
+  upNextMix: 'balanced',
   reducedMotion: 'system',
   discoveryDirection: 'balanced',
   dismissedSuggestions: [],
@@ -813,52 +821,48 @@ function ensureTicker() {
   }, 250);
 }
 
-function sonicPath(start: TrackId, ids: TrackId[]): TrackId[] {
-  const index = state.index!;
-  const coords = index.spatial.all();
-  const path = [start];
-  const left = new Set(ids.filter((x) => x !== start));
-  while (left.size) {
-    const c = coords.get(path[path.length - 1])!;
-    let best: TrackId = start;
-    let bd = Infinity;
-    for (const x of left) {
-      const p = coords.get(x)!;
-      const d = Math.hypot(p.x - c.x, p.y - c.y);
-      if (d < bd) {
-        bd = d;
-        best = x;
-      }
-    }
-    path.push(best);
-    left.delete(best);
-  }
-  return path;
-}
-
-function defaultQueue(id: TrackId): { queue: TrackId[]; label: string } {
+/**
+ * The queue after a song you picked yourself (not a playlist): Up Next keeps
+ * to the artist, similar artists and similar sound (engine/upNext.ts), within
+ * My Library when you play from it, else across everything.
+ */
+function defaultQueue(id: TrackId): { queue: TrackId[]; label: string; reasons: Record<TrackId, string> } {
   const { index } = state;
-  if (!index) return { queue: [id], label: '' };
-  if (state.libraryIds.has(id) && state.world === 'library') {
-    // walk the library by sonic proximity, starting from the chosen track
-    return { queue: sonicPath(id, [...state.libraryIds]), label: 'My Library · sonic path' };
-  }
-  // Discover: nearest neighbours in the wider catalog
+  if (!index) return { queue: [id], label: '', reasons: {} };
   const v = index.get(id)!;
-  const near = index.allIds
-    .filter((x) => x !== id)
-    .map((x) => ({ x, d: dist(index, id, x) }))
-    .sort((a, b) => a.d - b.d)
-    .slice(0, 15)
-    .map((e) => e.x);
-  return { queue: [id, ...near], label: `Around ${v.track.title}` };
+  const inLibrary = state.libraryIds.has(id) && state.world === 'library';
+  const picks = buildUpNext(index, id, { scope: inLibrary ? state.libraryIds : undefined, exclude: recentlyPlayed(), mix: state.settings.upNextMix });
+  return {
+    queue: [id, ...picks.map((p) => p.id)],
+    label: inLibrary ? `My Library · based on “${v.track.title}”` : `Based on “${v.track.title}”`,
+    reasons: Object.fromEntries(picks.map((p) => [p.id, p.label])),
+  };
 }
 
-function dist(index: CatalogIndex, a: TrackId, b: TrackId) {
-  const p = index.coords(a)!;
-  const q = index.coords(b)!;
-  return Math.hypot(p.x - q.x, p.y - q.y);
+// ── playback history (kept apart from the library: listening is not saving) ──
+const HISTORY_KEY = 'sonic-landscape:history:v1';
+let history: { id: TrackId; at: number }[] = (() => {
+  try {
+    const h = JSON.parse(localStorage.getItem(HISTORY_KEY) || '[]');
+    return Array.isArray(h) ? h.filter((x) => x && typeof x.id === 'string') : [];
+  } catch {
+    return [];
+  }
+})();
+function recordPlay(id: TrackId) {
+  if (history[history.length - 1]?.id === id) return;
+  history = [...history, { id, at: Date.now() }].slice(-200);
+  try {
+    localStorage.setItem(HISTORY_KEY, JSON.stringify(history));
+  } catch {
+    /* storage full: history is only a hint */
+  }
 }
+/** The last ~30 songs played: Up Next avoids them. */
+export function recentlyPlayed(n = 30): Set<TrackId> {
+  return new Set(history.slice(-n).map((h) => h.id));
+}
+export const playHistory = () => history;
 
 function queueOf(p: PlayerState): QueueState {
   return { base: p.base, order: p.queue, index: p.index, shuffle: p.shuffle, repeat: p.repeat };
@@ -888,6 +892,7 @@ function loadAt(q: QueueState, index: number, autoplay: boolean, extra: Partial<
     },
     plays: state.plays + (autoplay && playable ? 1 : 0),
   });
+  if (autoplay && playable) recordPlay(id);
   ensureTicker();
 }
 
@@ -907,10 +912,10 @@ export function loadTrack(id: TrackId, opts: { autoplay?: boolean; queue?: Track
       return;
     }
   }
-  const q = opts.queue ? { queue: opts.queue, label: opts.queueLabel ?? '' } : defaultQueue(id);
+  const q = opts.queue ? { queue: opts.queue, label: opts.queueLabel ?? '', reasons: undefined } : defaultQueue(id);
   const start = opts.startIndex ?? Math.max(0, q.queue.indexOf(id));
   const queue = makeQueue(q.queue, start, p.shuffle, p.repeat);
-  loadAt(queue, queue.index, !!opts.autoplay, { queueLabel: q.label, source: opts.source ?? null });
+  loadAt(queue, queue.index, !!opts.autoplay, { queueLabel: q.label, source: opts.source ?? null, reasons: q.reasons, auto: !opts.queue });
 }
 
 export function playQueue(ids: TrackId[], label: string, opts: { shuffle?: boolean; source?: PlayerState['source'] } = {}) {
@@ -920,7 +925,7 @@ export function playQueue(ids: TrackId[], label: string, opts: { shuffle?: boole
   // shuffling a whole collection should not always start on its first track
   const start = shuffle ? Math.floor(Math.random() * ids.length) : 0;
   const q = makeQueue(ids, start, shuffle, p.repeat);
-  loadAt(q, q.index, true, { queueLabel: label, source: opts.source ?? null });
+  loadAt(q, q.index, true, { queueLabel: label, source: opts.source ?? null, reasons: undefined, auto: false });
   set({ selectedId: q.order[q.index] });
 }
 
@@ -956,9 +961,21 @@ function advance(auto: boolean) {
   const p = state.player;
   if (!p.trackId) return;
   const q = queueOf(p);
-  const i = nextIndex(q, auto);
+  let i = nextIndex(q, auto);
+  if (i === null && p.auto && state.index) {
+    // an Up Next queue never just stops: continue from the song that was playing
+    const more = buildUpNext(state.index, p.trackId, { exclude: new Set([...q.order, ...recentlyPlayed()]), mix: state.settings.upNextMix, n: 15 });
+    if (more.length) {
+      const order = [...q.order, ...more.map((m) => m.id)];
+      const base = q.shuffle ? [...q.base, ...more.map((m) => m.id)] : order;
+      q.order = order;
+      q.base = base;
+      set({ player: { ...p, queue: order, base, reasons: { ...p.reasons, ...Object.fromEntries(more.map((m) => [m.id, m.label])) } } });
+      i = q.index + 1;
+    }
+  }
   if (i === null) {
-    set({ player: { ...p, playing: false, position: 0 } });
+    set({ player: { ...state.player, playing: false, position: 0 } });
     ensureTicker();
     return;
   }
