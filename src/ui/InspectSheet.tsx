@@ -1,4 +1,4 @@
-import { CollectionPicker, TagEditor } from './Tags';
+import { CollectionPicker, MoodPicker, TagEditor } from './Tags';
 import { ensureProfiles } from '../state/store';
 import { FACT_SOURCE_LABEL, type FactSource } from '../services/songFacts';
 import { useEffect, useMemo, useState } from 'react';
@@ -206,6 +206,7 @@ export function InspectSheet() {
       </div>
       <div className="sheet-body">
         <div className="section inspect-tags">
+          <MoodPicker id={v.track.id} />
           <TagEditor items={[{ kind: 'song', ref: v.track.id }]} song={v.track.id} label="Tags" />
           <details className="tag-more">
             <summary>Tags for all of {v.artistName}</summary>

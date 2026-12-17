@@ -1,7 +1,8 @@
 import { useId, useState } from 'react';
 import { TAG_CATEGORIES, songTags, tagsOn, type ItemRef, type Suggestion, type TagCategory } from '../engine/tags';
 import type { TrackId } from '../data/types';
-import { addToCollectionById, albumOf, createCollectionWith, dismissSuggestion, getState, suggestedTags, tagItems, untagItems, useStore } from '../state/store';
+import { MOOD_TAGS } from '../engine/moodTags';
+import { addToCollectionById, albumOf, moodSuggestions, moodTagsOf, createCollectionWith, dismissSuggestion, getState, suggestedTags, tagItems, untagItems, useStore } from '../state/store';
 
 /** Tags on one item (or many at once): yours, inherited, suggested; add with autocomplete. */
 export function TagEditor({ items, label, song }: { items: ItemRef[]; label?: string; song?: TrackId }) {
@@ -90,6 +91,44 @@ export function TagEditor({ items, label, song }: { items: ItemRef[]; label?: st
           ))}
         </div>
       )}
+    </div>
+  );
+}
+
+/** The fourteen moods for one song: tap to give it a mood (or take it away). Suggested ones are marked. */
+export function MoodPicker({ id }: { id: TrackId }) {
+  const tags = useStore((s) => s.tags);
+  useStore((s) => s.index);
+  const artist = getState().index?.get(id)?.artistName;
+  const mine = new Set(moodTagsOf(id));
+  const own = new Set(tagsOn(tags, { kind: 'song', ref: id }).filter((t) => t.category === 'mood').map((t) => t.name.toLowerCase()));
+  const suggested = new Set(moodSuggestions(id));
+  return (
+    <div className="mood-picker">
+      <h3>Mood</h3>
+      <div className="np-chips" role="group" aria-label="Moods">
+        {MOOD_TAGS.map((m) => {
+          const on = mine.has(m.name);
+          const fromArtist = on && !own.has(m.name.toLowerCase());
+          return (
+            <button
+              key={m.id}
+              className={'chip small mood-chip' + (on ? ' on' : '') + (suggested.has(m.name) && !on ? ' suggested' : '')}
+              aria-pressed={on}
+              disabled={fromArtist}
+              title={fromArtist ? `From ${artist}’s tags` : suggested.has(m.name) ? 'Suggested by how it sounds' : undefined}
+              onClick={() => {
+                const t = tags.tags.find((x) => x.name.toLowerCase() === m.name.toLowerCase());
+                if (on && t) untagItems(t.id, [{ kind: 'song', ref: id }]);
+                else tagItems(m.name, [{ kind: 'song', ref: id }], 'mood');
+              }}
+            >
+              {m.name}
+            </button>
+          );
+        })}
+      </div>
+      <p className="muted small">Dotted: what the sound suggests. Your moods tint the song’s colour; where it sits stays how it sounds.</p>
     </div>
   );
 }

@@ -81,6 +81,25 @@ const inherited = await page.locator('.inspect-tags .tag-chip.inherited').allTex
 check('another Radiohead song carries the artist’s tag', inherited.some((x) => /Art rock/.test(x)), inherited.join(','));
 await page.keyboard.press('Escape');
 
+// moods: suggested from the sound, yours tint the colour but never move the song
+await details(songs.adele);
+const suggestedMoods = await page.locator('.mood-chip.suggested').allTextContents();
+check('the fourteen moods are offered, with the ones the sound suggests marked', (await page.locator('.mood-chip').count()) === 14 && suggestedMoods.length > 0, suggestedMoods.join(','));
+const before = await page.evaluate((x) => window.__sonic.track(x), id(songs.adele));
+const want = suggestedMoods.includes('Euphoric') ? 'Dark' : 'Euphoric';
+await page.locator('.mood-chip', { hasText: want }).click();
+await page.waitForTimeout(800);
+const after = await page.evaluate((x) => window.__sonic.track(x), id(songs.adele));
+const dLab = Math.hypot(...after.lab.map((v, i) => v - before.lab[i]));
+check('a mood you give a song refines its colour, and it stays where its sound put it', dLab > 0.01 && Math.hypot(after.x - before.x, after.y - before.y) < 1e-6, `Δcolour ${dLab.toFixed(3)}, moved ${Math.hypot(after.x - before.x, after.y - before.y)}`);
+check('…and it is a mood tag like any other', await page.evaluate((w) => window.__sonic.tags().tags.some((t) => t.name === w && t.category === 'mood'), want));
+await page.locator('.mood-chip', { hasText: want }).click();
+await page.waitForTimeout(800);
+const back = await page.evaluate((x) => window.__sonic.track(x), id(songs.adele));
+check('taking the mood away restores the measured colour', Math.hypot(...back.lab.map((v, i) => v - before.lab[i])) < 1e-6);
+await page.locator('.mood-chip', { hasText: want }).click();
+await page.keyboard.press('Escape');
+
 // Library: sections, filters, search
 await page.locator('button[aria-label="Library"]').click();
 await page.waitForSelector('.library-sheet');
@@ -132,6 +151,7 @@ check('a collection plays its songs', q.queue.length === 2 && q.queueLabel === '
 await page.locator('.lib-tabs button', { hasText: 'Tags' }).click();
 const tagList = await page.locator('.lib-section').textContent();
 check('Tags lists your tags by kind with counts', /Mood/.test(tagList) && /Genre/.test(tagList) && /Activity/.test(tagList), tagList.slice(0, 160));
+const tagsBefore = (await page.evaluate(() => window.__sonic.tags())).tags.length;
 await page.locator('.lib-section .chip', { hasText: 'Rainy' }).click();
 await page.getByLabel('Tag name').fill('Rainy days');
 await page.getByRole('button', { name: 'Rename' }).click();
@@ -139,7 +159,7 @@ await page.locator('.lib-section select[aria-label="Merge into"]').selectOption(
 await page.getByRole('button', { name: 'Merge' }).click();
 const t4 = await page.evaluate(() => window.__sonic.tags());
 const night = t4.tags.find((t) => t.name === 'Night');
-check('rename and merge keep every use', !t4.tags.some((t) => /rainy/i.test(t.name)) && t4.assignments.filter((a) => a.tagId === night.id).length === 2, JSON.stringify(t4.tags.map((t) => t.name)));
+check('rename and merge keep every use', t4.tags.length === tagsBefore - 1 && !t4.tags.some((t) => /rainy/i.test(t.name)) && t4.assignments.filter((a) => a.tagId === night.id).length === 2, JSON.stringify(t4.tags.map((t) => t.name)));
 await page.getByRole('button', { name: 'Delete tag' }).click();
 await page.waitForTimeout(100);
 const afterDel = await page.evaluate(() => ({ tags: window.__sonic.tags().tags.length, lib: window.__sonic.libraryCount() }));

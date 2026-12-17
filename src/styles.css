@@ -615,3 +615,8 @@ details.small summary { cursor: pointer; }
 .segmented.small button { padding: 5px 10px; font-size: 12px; }
 .lib-section .pl-art { width: 46px; height: 46px; display: grid; place-items: center; font-size: 20px; }
 .file-btn { position: relative; cursor: pointer; } .file-btn input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
+.mood-picker { display: grid; gap: 8px; }
+.mood-picker h3 { margin: 0; }
+.mood-chip.suggested { background: none; border: 1px dashed rgba(255, 170, 210, 0.55); }
+.mood-chip.on { background: rgba(255, 170, 210, 0.28); }
+.mood-chip:disabled { opacity: 0.8; cursor: default; }

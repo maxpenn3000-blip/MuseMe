@@ -22,6 +22,7 @@ import { analyseSong, unanalysed } from '../services/acousticbrainz';
 import { analysisFromFacts, consensus, FACT_SOURCE_LABEL, gatherFacts, readingFromAnalysis, type SongFacts } from '../services/songFacts';
 import { clipOf, isYouTubeTrack, loadUserTracks, mergeUserTracks, saveUserTracks, staleRecords, trackIdForChapter, trackIdForVideo, type UserTrackRecord } from '../services/userTracks';
 import * as T from '../engine/tags';
+import { moodTagByName, refineWithMoods, suggestMoods } from '../engine/moodTags';
 import { filterKey, type LibraryFilter, type MatchMode } from '../engine/libraryFilter';
 import { artistKey, fetchArtistProfile, fetchSongProfile, isStale, loadProfiles, saveProfiles, type ArtistProfile, type SongProfile } from '../services/profiles';
 import { METADATA_MAX_AGE_MS, oEmbed, parseMusicTitle, parseYouTubeLinks, playlistVideoIds, videosDetails, YouTubeError, type YouTubeVideo } from '../services/youtube';
@@ -232,7 +233,12 @@ function recomputeDerived(patch: Partial<AppState> = {}): Partial<AppState> {
   if (!s.index) return patch;
   const mood = s.mood ? MOOD_BY_ID.get(s.mood) : undefined;
   const moodScores = new Map<TrackId, number>();
-  if (mood) for (const id of s.index.allIds) moodScores.set(id, moodScore(mood, s.index.get(id)!.analysis));
+  if (mood) {
+    const tagged = new Set<TrackId>();
+    const tag = s.tags.tags.find((t) => t.category === 'mood' && moodTagByName(t.name)?.id === mood.id);
+    if (tag) for (const it of T.itemsWith(s.tags, tag.id)) if (it.kind === 'song') tagged.add(it.ref);
+    for (const id of s.index.allIds) moodScores.set(id, tagged.has(id) ? 1 : moodScore(mood, measuredBeforeMoods.get(id) ?? s.index.get(id)!.analysis));
+  }
   const recommendations = recommend(s.index, [...s.libraryIds], { mood: s.mood, direction: s.settings.discoveryDirection });
   return { ...patch, moodScores, recommendations };
 }
@@ -318,8 +324,52 @@ function composeCatalog(userTracks: UserTrackRecord[]): Catalog {
     order: [...b.order],
     soundMap: b.soundMap,
   };
-  return mergeUserTracks(c, userTracks, basePopulation);
+  return applyMoodTags(mergeUserTracks(c, userTracks, basePopulation));
 }
+
+/** Measured analyses of songs whose colour your mood tags refined (mood suggestions read these). */
+const measuredBeforeMoods = new Map<TrackId, AudioAnalysis>();
+
+/** Your mood tags per song: on the song itself, or on its artist. */
+function moodTagsBySong(c: Catalog, tags: T.TagState): Map<TrackId, string[]> {
+  const out = new Map<TrackId, string[]>();
+  const moodTags = new Map(tags.tags.filter((t) => t.category === 'mood' && moodTagByName(t.name)).map((t) => [t.id, t.name]));
+  if (!moodTags.size) return out;
+  const byArtist = new Map<string, string[]>();
+  for (const a of tags.assignments) {
+    const name = moodTags.get(a.tagId);
+    if (!name) continue;
+    if (a.kind === 'song') out.set(a.ref, [...(out.get(a.ref) ?? []), name]);
+    else if (a.kind === 'artist') byArtist.set(a.ref, [...(byArtist.get(a.ref) ?? []), name]);
+  }
+  if (byArtist.size)
+    for (const [id, t] of c.tracks) {
+      const names = byArtist.get(c.artists.get(t.artistIds[0])?.name ?? '');
+      if (names) out.set(id, [...new Set([...(out.get(id) ?? []), ...names])]);
+    }
+  return out;
+}
+
+function applyMoodTags(c: Catalog): Catalog {
+  measuredBeforeMoods.clear();
+  for (const [id, names] of moodTagsBySong(c, state.tags)) {
+    const a = c.analyses.get(id);
+    if (!a) continue;
+    measuredBeforeMoods.set(id, a);
+    c.analyses.set(id, refineWithMoods(a, names));
+  }
+  return c;
+}
+const moodSignature = (tags: T.TagState) => {
+  const ids = new Set(tags.tags.filter((t) => t.category === 'mood' && moodTagByName(t.name)).map((t) => t.id + ':' + t.name));
+  return tags.assignments
+    .map((a) => tags.tags.find((t) => t.id === a.tagId))
+    .map((t, i) => (t && ids.has(t.id + ':' + t.name) ? `${t.name}>${tags.assignments[i].kind}:${tags.assignments[i].ref}` : ''))
+    .filter(Boolean)
+    .sort()
+    .join('|');
+};
+let moodRebuild: number | undefined;
 
 /**
  * Rebuild the index after user tracks change. Library coordinates stay
@@ -874,7 +924,13 @@ function loadTags(): T.TagState {
   }
 }
 function commitTags(tags: T.TagState) {
+  const moodsChanged = moodSignature(tags) !== moodSignature(state.tags);
   set({ tags });
+  if (moodsChanged && state.index) {
+    // your moods refine colours: rebuild the landscape once the tagging settles
+    window.clearTimeout(moodRebuild);
+    moodRebuild = window.setTimeout(() => rebuildWith(state.userTracks), 250);
+  }
   try {
     localStorage.setItem(tagsKey(), JSON.stringify({ version: 1, ...tags }));
   } catch {
@@ -929,13 +985,24 @@ export function suggestedTags(id: TrackId): T.Suggestion[] {
   for (const g of [...(sp?.genres ?? []), ...(ap?.genres ?? [])].slice(0, 6)) out.push({ name: g.name, category: 'genre', from: g.sources.length > 1 ? 'agreed by public sources' : 'MusicBrainz genres' });
   const year = Number(sp?.releaseDate?.slice(0, 4));
   if (year > 1900) out.push({ name: `${Math.floor(year / 10) * 10}s`, category: 'era', from: 'release date' });
-  for (const m of moodSuggestions(id)) out.push({ name: m, category: 'mood', from: 'how it sounds' });
   return T.openSuggestions(state.tags, { kind: 'song', ref: id }, out);
 }
-/** Filled in by the moods stage (engine/moodTags.ts). */
-let moodSuggestions: (id: TrackId) => string[] = () => [];
-export function setMoodSuggester(f: (id: TrackId) => string[]) {
-  moodSuggestions = f;
+/** Moods the measured sound suggests (before your own mood tags refined it). */
+export function moodSuggestions(id: TrackId): string[] {
+  const a = measuredBeforeMoods.get(id) ?? state.index?.get(id)?.analysis;
+  return a ? suggestMoods(a).map((m) => m.name) : [];
+}
+/** Your mood tags on a song (its own and its artist's). */
+export function moodTagsOf(id: TrackId): string[] {
+  const v = state.index?.get(id);
+  if (!v) return [];
+  const names = new Set<string>();
+  for (const a of state.tags.assignments) {
+    if (!((a.kind === 'song' && a.ref === id) || (a.kind === 'artist' && a.ref === v.artistName))) continue;
+    const t = state.tags.tags.find((x) => x.id === a.tagId);
+    if (t?.category === 'mood' && moodTagByName(t.name)) names.add(moodTagByName(t.name)!.name);
+  }
+  return [...names];
 }
 
 export function createCollectionWith(name: string, items: T.ItemRef[] = []): T.Collection | null {

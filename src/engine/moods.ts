@@ -28,6 +28,12 @@ export const MOODS: MoodDef[] = [
   { id: 'romantic', label: 'Romantic', hint: 'warm, smooth, intimate', swatch: '#c45d7a', target: { warmth: [0.9, 1.4], valence: [0.62, 1], energy: [0.4, 0.8], roughness: [0.08, 0.8], danceability: [0.6, 0.5] } },
   { id: 'energetic', label: 'Energetic', hint: 'fast, driving, danceable', swatch: '#e8673c', target: { energy: [0.9, 1.8], tempo: [0.7, 0.8], danceability: [0.8, 0.8] } },
   { id: 'late-night', label: 'Late Night', hint: 'dark, spacious, low-lit', swatch: '#3d3a7a', target: { brightness: [0.25, 1.4], valence: [0.3, 0.8], airiness: [0.75, 0.9], energy: [0.35, 0.8], acousticness: [0.2, 0.4] } },
+  { id: 'chill', label: 'Chill', hint: 'relaxed, smooth, easy groove', swatch: '#6fa3b8', target: { energy: [0.3, 1.6], roughness: [0.1, 0.8], valence: [0.55, 0.6], danceability: [0.55, 0.5], tempo: [0.35, 0.5] } },
+  { id: 'dark', label: 'Dark', hint: 'low, heavy, shadowed', swatch: '#3a2f45', target: { valence: [0.15, 1.6], brightness: [0.2, 1.4], minor: [1, 0.6], warmth: [0.3, 0.4] } },
+  { id: 'mysterious', label: 'Mysterious', hint: 'minor, sparse, uncertain', swatch: '#4b5a7a', target: { minor: [1, 1], valence: [0.3, 1], airiness: [0.7, 0.8], energy: [0.35, 0.8], brightness: [0.35, 0.6] } },
+  { id: 'uplifting', label: 'Uplifting', hint: 'major, rising, hopeful', swatch: '#f0c96a', target: { valence: [0.8, 1.8], minor: [0, 0.8], energy: [0.65, 1], brightness: [0.65, 0.6] } },
+  { id: 'atmospheric', label: 'Atmospheric', hint: 'spacious, textural, immersive', swatch: '#6d78b8', target: { airiness: [0.85, 1.6], instrumentalness: [0.6, 0.8], danceability: [0.3, 0.6], energy: [0.35, 0.6] } },
+  { id: 'introspective', label: 'Introspective', hint: 'quiet, thoughtful, inward', swatch: '#7a7f9a', target: { energy: [0.25, 1.4], valence: [0.38, 1], acousticness: [0.6, 0.8], tempo: [0.3, 0.6], roughness: [0.1, 0.5] } },
   { id: 'dreamy', label: 'Dreamy', hint: 'airy, hazy, floating', swatch: '#9a8fd6', target: { airiness: [0.92, 2], energy: [0.4, 0.6], brightness: [0.55, 0.5], roughness: [0.3, 0.3] } },
 ];
 

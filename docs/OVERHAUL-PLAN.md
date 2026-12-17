@@ -141,7 +141,16 @@ after showing what it holds. Filters live in `engine/libraryFilter.ts`.
   all** or **match any**. Results update as you change filters, and one tap
   clears them.
 
-### Stage 5 (P2): moods and the gradient
+### Stage 5 (P2): moods and the gradient: **done**
+Built in `engine/moodTags.ts`. Details shows the fourteen moods as chips; the
+ones the measured sound suggests are dotted, and a tap makes a mood yours (a
+mood tag like any other, also on whole artists). Your moods move the song's
+emotion estimate 45% of the way toward them, which refines its colour; its
+place on the map (how it sounds) never changes, and removing the mood brings
+the measured colour back. The My Mood lens counts songs you tagged with a
+mood as fully in it, and Library filters use the same tags. Six moods were
+added to the lens (Chill, Dark, Mysterious, Uplifting, Atmospheric,
+Introspective).
 - Fourteen moods: Dreamy, Romantic, Melancholic, Energetic, Chill, Dark,
   Euphoric, Nostalgic, Aggressive, Peaceful, Mysterious, Uplifting,
   Atmospheric, Introspective. They are suggested from the sound and are
