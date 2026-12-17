@@ -41,9 +41,33 @@ function Provenance({ id, a }: { id: string; a: AudioAnalysis }) {
   const [editing, setEditing] = useState(false);
   const [title, setTitle] = useState(rec?.title ?? '');
   const [artist, setArtist] = useState(rec?.artist ?? '');
+  const details = useStore((s) => s.settings.showDetails);
   if (!rec) return null;
   const p = a.provenance;
   const pct = (x: number) => `${Math.round(x * 100)}%`;
+  const editRow = editing ? (
+    <form
+      className="edit-meta"
+      onSubmit={(e) => {
+        e.preventDefault();
+        setEditing(false);
+        void retryAnalysis(id, { title, artist });
+      }}
+    >
+      <input value={title} onChange={(e) => setTitle(e.target.value)} aria-label="Song title" placeholder="Song title" />
+      <input value={artist} onChange={(e) => setArtist(e.target.value)} aria-label="Artist" placeholder="Artist" />
+      <button className="pill-btn primary" type="submit">Save</button>
+      <button className="pill-btn" type="button" onClick={() => setEditing(false)}>Cancel</button>
+    </form>
+  ) : (
+    <div className="row-btns">
+      <button className="pill-btn" onClick={() => { setTitle(rec.title); setArtist(rec.artist); setEditing(true); }} disabled={busy}>Edit title / artist</button>
+      {details && <button className="pill-btn" onClick={() => void retryAnalysis(id)} disabled={busy}>Look up again</button>}
+      <button className="pill-btn danger" onClick={() => removeUserTrack(id)}>Remove song</button>
+    </div>
+  );
+  // the listening experience shows music, not how it was looked up (Settings › Show technical details)
+  if (!details) return <div className="section">{editRow}</div>;
   return (
     <div className="section">
       <h3>Where the colour comes from</h3>
@@ -78,7 +102,7 @@ function Provenance({ id, a }: { id: string; a: AudioAnalysis }) {
       ) : (
         <p className="small">
           Not analysed yet{p?.kind === 'none' ? ` (${p.reason.replace(/\.$/, '')})` : ''}. With Sonic Listener connected, play it here for about a minute
-          and it gets measured, coloured and placed. Until then it sits in “Not yet analysed”, grey, rather than being given an invented colour.
+          and it gets measured, coloured and placed. Until then it sits in “Still finding their place”, grey, rather than being given an invented colour.
         </p>
       )}
       {rec.measured && a.source !== 'measured' && (
@@ -103,27 +127,7 @@ function Provenance({ id, a }: { id: string; a: AudioAnalysis }) {
       <p className="muted small">
         YouTube title: “{rec.video.rawTitle}” · {rec.video.channel}. Read as “{rec.title}” by {rec.artist}.
       </p>
-      {editing ? (
-        <form
-          className="edit-meta"
-          onSubmit={(e) => {
-            e.preventDefault();
-            setEditing(false);
-            void retryAnalysis(id, { title, artist });
-          }}
-        >
-          <input value={title} onChange={(e) => setTitle(e.target.value)} aria-label="Song title" placeholder="Song title" />
-          <input value={artist} onChange={(e) => setArtist(e.target.value)} aria-label="Artist" placeholder="Artist" />
-          <button className="pill-btn primary" type="submit">Save &amp; look up</button>
-          <button className="pill-btn" type="button" onClick={() => setEditing(false)}>Cancel</button>
-        </form>
-      ) : (
-        <div className="row-btns">
-          <button className="pill-btn" onClick={() => { setTitle(rec.title); setArtist(rec.artist); setEditing(true); }} disabled={busy}>Fix title / artist</button>
-          <button className="pill-btn" onClick={() => void retryAnalysis(id)} disabled={busy}>Look up again</button>
-          <button className="pill-btn danger" onClick={() => removeUserTrack(id)}>Remove song</button>
-        </div>
-      )}
+      {editRow}
     </div>
   );
 }
@@ -132,6 +136,7 @@ const sourceName = (s: string) => FACT_SOURCE_LABEL[s as FactSource] ?? s;
 
 export function InspectSheet() {
   const id = useStore((s) => s.inspectId);
+  const details = useStore((s) => s.settings.showDetails);
   const index = useStore((s) => s.index);
   const owned = useStore((s) => (id ? s.libraryIds.has(id) : false));
   const libraryIds = useStore((s) => s.libraryIds);
@@ -223,9 +228,9 @@ export function InspectSheet() {
             ))}
           </div>
           <p className="muted small">Strongest moods: {moods.map((m) => `${m.m.label} ${Math.round(m.s * 100)}%`).join(' · ')}</p>
-          <p className="provenance">
+          {details && <p className="provenance">
             Analysis source: {a.source === 'simulated' ? 'simulated (no audio was analysed)' : a.source === 'acousticbrainz' ? 'AcousticBrainz measurements; valence, danceability, warmth etc. are estimates derived from them' : a.source === 'measured' ? 'measured on your PC by Sonic Listener (tempo, key, brightness, band balance); energy and mood are estimates derived from them' : a.source === 'facts' ? 'tempo and key from public sources (Deezer, GetSongBPM…); energy and mood are rough estimates from them' : a.source}
-          </p>
+          </p>}
         </div>}
 
         {family.length > 1 && (
@@ -276,13 +281,13 @@ export function InspectSheet() {
             })}
           </ul>
         </div>}
-        <p className="provenance">
+        {details && <p className="provenance">
           {yt
             ? v.track.providers[0].externalId
               ? `Provider: YouTube · video ${v.track.providers[0].externalId} · played in YouTube’s own player.`
               : `Real song from ListenBrainz (popularity) and AcousticBrainz (measured features) · found on YouTube the first time you play it · played in YouTube’s own player.`
             : `Provider: Simulated catalog · ref ${v.track.providers[0].externalId} · playback is simulated (no audio).`}
-        </p>
+        </p>}
       </div>
     </section>
   );

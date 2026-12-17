@@ -52,7 +52,7 @@ check('a Discover song is real and coloured from measurements', t?.source === 'a
 check('Discover songs sit on the sound map (by how they sound)', Math.hypot(t.x - song.xy[0], t.y - song.xy[1]) < 1.5, `at ${t.x?.toFixed(2)},${t.y?.toFixed(2)} vs ${song.xy}`);
 check('the song’s region is a sound-map region', file.regions.some((r) => r.name === t.hoodName), t.hoodName);
 const labels = await page.locator('.hood-layer > *').allTextContents();
-check('region labels on the map name sound regions', labels.length > 0 && labels.every((l) => file.regions.some((r) => r.name === l) || l === 'Not yet analysed'), labels.join(' | '));
+check('region labels on the map name sound regions', labels.length > 0 && labels.every((l) => file.regions.some((r) => r.name === l) || l === 'Still finding their place'), labels.join(' | '));
 check('no demo songs remain', (await page.evaluate(() => window.__sonic.track('glasshouse-summer'))) == null);
 check('first launch: My Library starts empty, not with demo songs', (await page.evaluate(() => window.__sonic.libraryCount())) === 0);
 await page.screenshot({ path: 'docs/screenshots/56-real-discover.png' });
@@ -62,6 +62,10 @@ await page.getByRole('button', { name: 'Search', exact: true }).click();
 await page.getByLabel(/Search Discover/).fill(song.title);
 await page.waitForTimeout(600);
 check('search finds the real song', (await page.locator('.sheet', { hasText: song.artist }).count()) > 0);
+await page.locator('.track-row', { hasText: song.title }).first().locator('.tr-main').click();
+await page.waitForTimeout(800);
+const afterTap = await page.evaluate(() => ({ lib: window.__sonic.libraryCount(), playing: window.__sonic.player().trackId }));
+check('Play means play: tapping a search result plays it and does not add it to My Library', afterTap.lib === 0 && afterTap.playing === 'lb:' + song.id, JSON.stringify(afterTap));
 await page.keyboard.press('Escape');
 
 // play: found on YouTube once, then plays

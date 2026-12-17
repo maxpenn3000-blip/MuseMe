@@ -145,6 +145,7 @@ function Chapters({ id }: { id: TrackId }) {
 function AboutSong({ id, title, artist }: { id: TrackId; title: string; artist: string }) {
   const apiKey = useStore((s) => s.settings.anthropicApiKey.trim());
   const rec = useStore((s) => s.userTracks.find((r) => r.id === id));
+  const details = useStore((s) => s.settings.showDetails);
   const [info, setInfo] = useState<SongInfo | null>(() => cachedSongInfo(id));
   const [busy, setBusy] = useState(false);
   useEffect(() => {
@@ -192,7 +193,7 @@ function AboutSong({ id, title, artist }: { id: TrackId; title: string; artist: 
           </p>
         </details>
       )}
-      {info?.note && !main && !info.ai && <p className="muted small">{info.note}</p>}
+      {details && info?.note && !main && !info.ai && <p className="muted small">{info.note}</p>}
     </div>
   );
 }

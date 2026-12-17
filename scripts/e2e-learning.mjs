@@ -45,6 +45,11 @@ await ctx.route('https://www.googleapis.com/youtube/v3/**', (r) =>
 );
 await ctx.route('https://musicbrainz.org/**', (r) => r.fulfill({ json: { recordings: [] } }));
 await ctx.route('https://acousticbrainz.org/**', (r) => r.fulfill({ json: {} }));
+// this test checks the measurement explanations, which are technical details (Settings › Technical details › Show)
+await ctx.addInitScript(() => {
+  const k = 'sonic-landscape:settings:v1';
+  if (!localStorage.getItem(k)) localStorage.setItem(k, JSON.stringify({ showDetails: true }));
+});
 const page = await ctx.newPage();
 const errors = [];
 page.on('pageerror', (e) => errors.push(e.message));

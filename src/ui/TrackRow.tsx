@@ -31,6 +31,7 @@ export function TrackRow({
 }) {
   const v = useStore((s) => s.index?.get(id));
   const owned = useStore((s) => s.libraryIds.has(id));
+  const details = useStore((s) => s.settings.showDetails);
   if (!v) return null;
   const preview = v.track.providers[0];
   const versionType = v.track.version.type;
@@ -58,19 +59,19 @@ export function TrackRow({
             {preview.provider === 'youtube' ? (
               <>
                 <YouTubeBadge />
-                {v.analysis.source === 'measured' && (
+                {details && v.analysis.source === 'measured' && (
                   <>
                     <span className="dot-sep">·</span>
                     <span title="Measured on your PC by Sonic Listener">Measured</span>
                   </>
                 )}
-                {v.analysis.source === 'facts' && (
+                {details && v.analysis.source === 'facts' && (
                   <>
                     <span className="dot-sep">·</span>
                     <span title="Placed from public tempo / key data (Deezer, GetSongBPM…); rough until measured">{Math.round(v.analysis.bpm)} BPM · public data</span>
                   </>
                 )}
-                {v.analysis.source === 'none' && (
+                {details && v.analysis.source === 'none' && (
                   <>
                     <span className="dot-sep">·</span>
                     <span className="unavail" title="No audio analysis yet, so it is shown grey. Play it here with Sonic Listener connected to measure it">Not analysed</span>
