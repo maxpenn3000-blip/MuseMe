@@ -79,7 +79,7 @@ function MiniList({ ids, onPick, note }: { ids: TrackId[]; onPick: (id: TrackId,
                 <span className="fam-title">{v.displayTitle}</span>
                 <span className="fam-sub">
                   {v.artistName}
-                  {note ? ` · ${note(id)}` : ''}
+                  {note && note(id) ? ` · ${note(id)}` : ''}
                 </span>
               </span>
             </button>
@@ -232,7 +232,7 @@ export function NowPlaying() {
   ].join(', ');
   const yt = isYouTubeTrack(v.track);
   const dur = Math.max(1, v.track.durationSec || 0);
-  const qn = upNext({ base: p.base, order: p.queue, index: p.index, shuffle: p.shuffle, repeat: p.repeat }, 5);
+  const qn = upNext({ base: p.base, order: p.queue, index: p.index, shuffle: p.shuffle, repeat: p.repeat }, 8);
   const playable = !p.notice;
   const close = () => setNowPlaying(false);
 
@@ -368,7 +368,7 @@ export function NowPlaying() {
         {qn.length > 0 && (
           <div className="section">
             <h3>Up next {p.shuffle ? '· shuffled' : ''}</h3>
-            <MiniList ids={qn} onPick={(_, i) => playQueueIndex((p.index + 1 + i) % p.queue.length)} />
+            <MiniList ids={qn} note={p.reasons ? (id) => p.reasons?.[id] ?? '' : undefined} onPick={(_, i) => playQueueIndex((p.index + 1 + i) % p.queue.length)} />
           </div>
         )}
         {related.family.length > 0 && (

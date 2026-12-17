@@ -389,6 +389,13 @@ export function YouTubeHost() {
       if (resolvingRef.current === id) return;
       resolvingRef.current = id;
       if (loadedRef.current) p.pauseVideo?.();
+      // skipping quickly past songs shouldn't spend a YouTube search on each one
+      await new Promise((r) => window.setTimeout(r, 700));
+      if (getState().player.trackId !== id) {
+        resolvingRef.current = null;
+        if (getState().player.trackId) void sync();
+        return;
+      }
       try {
         const found = await resolveDiscoverVideo(id, t!.title, v?.artistName ?? '', s.settings.youtubeApiKey.trim());
         if (!found) ytReport({ error: 'Couldn’t find this song on YouTube. Try another one.' });

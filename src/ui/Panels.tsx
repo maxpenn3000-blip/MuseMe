@@ -304,6 +304,17 @@ export function SettingsPanel({ rendererKind }: { rendererKind: string }) {
           </div>
         </div>
         <div className="section">
+          <h3>Up Next</h3>
+          <div className="segmented" role="radiogroup" aria-label="Up Next">
+            {(['artist', 'balanced', 'discover'] as const).map((m) => (
+              <button key={m} role="radio" aria-checked={settings.upNextMix === m} className={settings.upNextMix === m ? 'on' : ''} onClick={() => updateSettings({ upNextMix: m })}>
+                {m === 'artist' ? 'More of the artist' : m === 'balanced' ? 'Balanced' : 'More discovery'}
+              </button>
+            ))}
+          </div>
+          <p className="muted small">After a song you pick, Up Next plays more by the artist, then similar artists, then songs that sound alike, then a few new finds. Recently played songs are skipped.</p>
+        </div>
+        <div className="section">
           <h3>Technical details</h3>
           <div className="segmented" role="radiogroup" aria-label="Technical details">
             {([false, true] as const).map((on) => (
