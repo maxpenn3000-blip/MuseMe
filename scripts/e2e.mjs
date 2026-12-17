@@ -576,21 +576,34 @@ for (const [name, device] of [
   // links go straight into the normal search bar
   await page.getByLabel('Search My Library').fill(`https://youtu.be/${VIDS.adele} https://www.youtube.com/watch?v=${VIDS.unknown} https://www.youtube.com/playlist?list=PLabcdefghijkl not-a-link`);
   check('YouTube: a pasted link is taken by the search bar and cleared', (await page.getByLabel('Search My Library').inputValue()) === '');
-  await page.waitForFunction(() => document.querySelectorAll('.import-list .imp-analysing, .import-list .imp-fetching').length === 0 && document.querySelectorAll('.import-list li').length >= 4, null, { timeout: 15000 });
+  const toastText = await page.locator('.toast').first().textContent({ timeout: 5000 }).catch(() => '');
+  await page.waitForFunction((v) => window.__sonic.track('yt:' + v.adele)?.source === 'acousticbrainz' && window.__sonic.track('yt:' + v.unknown) && window.__sonic.track('yt:' + v.unknown).source === 'none', VIDS, { timeout: 15000 });
   await settle(page, 600);
   await shot(page, '40-search-paste-links');
-  const statuses = await page.locator('.import-list li').evaluateAll((els) => els.map((e) => e.className + ': ' + e.textContent));
-  check('YouTube: pasted links become songs (keyless)', statuses.some((t) => t.includes('imp-done') && t.includes('Someone Like You')), statuses.join(' | '));
-  check('YouTube: playlist without key is explained, junk is rejected', statuses.some((t) => t.includes('imp-error') && t.includes('API key')) && statuses.some((t) => t.includes('Not a YouTube link')));
+  check('Listening is not saving: pasted links play, nothing is added to My Library', (await page.evaluate(() => window.__sonic.libraryCount())) === before && (await page.locator('.import-list li').count()) === 0);
+  check('YouTube: junk and a playlist without a key are explained in a short note', /isn’t a YouTube link/.test(toastText) && /API key/.test(toastText), toastText);
   const adele = await page.evaluate((id) => window.__sonic.track('yt:' + id), VIDS.adele);
   const unk = await page.evaluate((id) => window.__sonic.track('yt:' + id), VIDS.unknown);
-  check('YouTube: matched song is coloured from AcousticBrainz', adele?.source === 'acousticbrainz' && adele.chroma > 0.03, JSON.stringify(adele));
-  check('YouTube: unmatched song is grey, in “Not yet analysed”', unk?.source === 'none' && unk.chroma < 0.002 && unk.hood === 'unanalysed', JSON.stringify(unk));
-  check('YouTube: both songs filed in My Library', (await page.evaluate(() => window.__sonic.libraryCount())) === before + 2);
+  check('YouTube: a played song is still analysed in the background (AcousticBrainz)', adele?.source === 'acousticbrainz' && adele.chroma > 0.03, JSON.stringify(adele));
+  check('YouTube: unmatched song is grey, off the map until placed', unk?.source === 'none' && unk.chroma < 0.002 && unk.hood === 'unanalysed', JSON.stringify(unk));
+  await page.keyboard.press('Escape');
+  // saving is explicit: the Add button in Details
+  for (const v of [VIDS.adele, VIDS.unknown]) {
+    await page.evaluate((id) => window.__sonic.inspect('yt:' + id), v);
+    await page.getByRole('button', { name: '+ Add to My Library' }).click();
+    await page.getByRole('button', { name: 'Close details' }).click();
+  }
+  check('YouTube: “Add to My Library” saves them', (await page.evaluate(() => window.__sonic.libraryCount())) === before + 2);
+  const inspText = await (async () => {
+    await page.evaluate((id) => window.__sonic.inspect('yt:' + id), VIDS.unknown);
+    await settle(page, 300);
+    const t = await page.locator('.inspect-sheet').textContent();
+    await page.getByRole('button', { name: 'Close details' }).click();
+    return t;
+  })();
+  check('Clean interface: no analysis or lookup messages by default', !/analys|MusicBrainz|AcousticBrainz|BPM|confidence/i.test(inspText), inspText.slice(0, 160));
 
   // play without key → explained, nothing loads
-  await page.locator('.import-list li', { hasText: 'Someone Like You' }).getByRole('button', { name: 'Show' }).click();
-  await settle(page, 500);
   await page.evaluate((id) => window.__sonic.play('yt:' + id), VIDS.adele);
   await settle(page, 500);
   let pl = await page.evaluate(() => window.__sonic.player());
@@ -724,7 +737,11 @@ for (const [name, device] of [
   await shot(page, '44-youtube-in-search');
   await page.getByRole('button', { name: 'Close search' }).click();
 
-  // provenance + persistence + removal
+  // provenance + persistence + removal (technical details switched on in Settings)
+  await page.evaluate(() => {
+    const k = 'sonic-landscape:settings:v1';
+    localStorage.setItem(k, JSON.stringify({ ...JSON.parse(localStorage.getItem(k) || '{}'), showDetails: true }));
+  });
   await page.reload();
   await ready(page);
   await settle(page, 600);
@@ -751,11 +768,14 @@ for (const [name, device] of [
   await page.locator('.search-field input').fill('mezzanine album');
   await page.locator('.yt-playlists li').first().waitFor({ timeout: 8000 });
   check('YouTube: search finds playlists and albums', (await page.locator('.yt-playlists li').count()) >= 1);
+  const libBeforePl = await page.evaluate(() => window.__sonic.libraryCount());
   await page.locator('.yt-playlists .yt-r-main').first().click();
-  await page.waitForFunction(() => /Mezzanine/.test(localStorage.getItem('sonic-landscape:playlists:v1') ?? ''), null, { timeout: 8000 });
-  await page.waitForFunction(() => !!window.__sonic.track('yt:angelvideo1'), null, { timeout: 8000 });
+  await page.waitForFunction(() => !!window.__sonic.track('yt:angelvideo1') && window.__sonic.player().queueLabel === 'Mezzanine (Full Album)', null, { timeout: 8000 });
   pl = await page.evaluate(() => window.__sonic.player());
-  check('YouTube: a playlist result adds its songs, plays them, and becomes a playlist here', pl.queueLabel === 'Mezzanine (Full Album)' && pl.queue.includes('yt:angelvideo1'), pl.queueLabel);
+  check('YouTube: tapping a playlist plays it, without saving songs or making a playlist', pl.queue.includes('yt:angelvideo1') && (await page.evaluate(() => window.__sonic.libraryCount())) === libBeforePl && !/Mezzanine/.test((await page.evaluate(() => localStorage.getItem('sonic-landscape:playlists:v1'))) ?? ''), pl.queueLabel);
+  await page.getByRole('button', { name: /Save Mezzanine \(Full Album\) as a playlist/ }).click();
+  await page.waitForFunction(() => /Mezzanine/.test(localStorage.getItem('sonic-landscape:playlists:v1') ?? ''), null, { timeout: 8000 });
+  check('YouTube: “Save as playlist” keeps it as a playlist and its songs in My Library', (await page.evaluate(() => window.__sonic.libraryCount())) >= libBeforePl + 1);
   await page.waitForFunction(() => window.__sonic.track('yt:angelvideo1')?.source === 'facts', null, { timeout: 10000 });
   check('A song AcousticBrainz doesn’t know is placed from public tempo data (Deezer)', (await page.evaluate(() => window.__sonic.track('yt:angelvideo1').source)) === 'facts');
   await page.keyboard.press('Escape').catch(() => {});
@@ -793,7 +813,21 @@ for (const [name, device] of [
   await settle(page, 600);
   const r1 = await page.evaluate(() => document.querySelector('.yt-host').getBoundingClientRect().toJSON());
   check('Dragging the corner resizes the player (16:9, ≥200 high)', r1.width > r0.width + 100 && r1.height >= 200 && Math.abs(r1.width / r1.height - 16 / 9) < 0.03, `${Math.round(r0.width)}→${Math.round(r1.width)}×${Math.round(r1.height)}`);
-  await page.locator('.yt-pop').click();
+  // leave Now Playing: the popped-out player keeps floating; open Now Playing again: it goes back to its place, without reloading
+  const loadsBefore = await page.evaluate(() => window.__yt.calls.filter((c) => c[0] === 'load').length);
+  await page.getByRole('button', { name: 'Back to the landscape' }).click();
+  await settle(page, 500);
+  const outside = await page.evaluate(() => document.querySelector('.yt-host').className);
+  await page.locator('.mini-player .mp-track').click();
+  await settle(page, 700);
+  const restored = await page.evaluate(() => document.querySelector('.yt-host').className);
+  const slot = await page.evaluate(() => {
+    const a = document.querySelector('[data-yt-slot="np"]').getBoundingClientRect();
+    const b = document.querySelector('.yt-host').getBoundingClientRect();
+    return Math.abs(a.left - b.left) < 3 && Math.abs(a.top - b.top) < 3;
+  });
+  const loadsAfter = await page.evaluate(() => window.__yt.calls.filter((c) => c[0] === 'load').length);
+  check('Opening Now Playing restores a popped-out player to its window there (same player, no reload)', /floating/.test(outside) && !/floating/.test(restored) && slot && loadsAfter === loadsBefore, `${outside} → ${restored} · loads ${loadsBefore}→${loadsAfter}`);
   // Details opened over Now Playing on a phone: the player must not cover it
   await page.setViewportSize({ width: 390, height: 844 });
   await settle(page, 500);

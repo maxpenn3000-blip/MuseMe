@@ -37,6 +37,8 @@ export interface Settings {
   anthropicApiKey: string;
   /** The user's own GetSongBPM key (tempo / key lookups) — stored only in this browser. */
   getSongBpmKey: string;
+  /** Show how songs were identified and measured (sources, confidence, lookups). Off: the interface shows music only. */
+  showDetails: boolean;
   reducedMotion: 'system' | 'reduce' | 'full';
   discoveryDirection: DiscoveryDirection;
   dismissedSuggestions: string[];
@@ -121,6 +123,7 @@ const DEFAULT_SETTINGS: Settings = {
   youtubeApiKey: '',
   anthropicApiKey: '',
   getSongBpmKey: '',
+  showDetails: false,
   reducedMotion: 'system',
   discoveryDirection: 'balanced',
   dismissedSuggestions: [],
@@ -335,71 +338,89 @@ const videoMeta = async (ids: string[]): Promise<Map<string, YouTubeVideo | YouT
 };
 
 /**
- * Bring songs in from pasted YouTube links (videos and playlists). Songs land
- * in My Library at once; audio features are then looked up one by one
- * (MusicBrainz → AcousticBrainz) and the landscape updates as they arrive.
+ * Play songs from YouTube (links, search results, playlists). Listening is
+ * not saving: unless `save` is set, nothing is added to My Library and no
+ * playlist is made. The songs still become known here (so they can play and
+ * be analysed in the background); saving is an explicit action.
+ *   save: file the songs in My Library
+ *   asPlaylist: also keep a YouTube playlist as a playlist here (explicit)
  */
-export async function importFromYouTube(text: string, opts: { play?: boolean } = {}): Promise<void> {
+export async function importFromYouTube(text: string, opts: { play?: boolean; save?: boolean; asPlaylist?: boolean } = {}): Promise<void> {
   const parsed = parseYouTubeLinks(text);
   const key = state.settings.youtubeApiKey.trim();
+  const save = !!opts.save;
   const items: ImportItem[] = [];
-  for (const u of parsed.unrecognised) items.push({ key: 'x:' + u, label: u, status: 'error', message: 'Not a YouTube link' });
+  const problems: string[] = [];
+  for (const u of parsed.unrecognised) problems.push(`“${u}” isn’t a YouTube link`);
   let videoIds = [...parsed.videoIds];
   const groups: { id: string; title: string; ids: string[] }[] = [];
   for (const pl of parsed.playlistIds) {
     if (!key) {
-      items.push({ key: 'pl:' + pl, label: 'Playlist ' + pl, status: 'error', message: 'Importing playlists needs your YouTube API key (Settings).' });
+      problems.push('Playlists need your YouTube API key (Settings)');
       continue;
     }
     try {
       const { title, ids } = await playlistVideoIds(pl, key);
-      items.push({ key: 'pl:' + pl, label: `Playlist “${title || pl}”`, status: 'done', message: `${ids.length} videos` });
       groups.push({ id: pl, title: title || 'YouTube playlist', ids });
       for (const id of ids) if (!videoIds.includes(id)) videoIds.push(id);
     } catch (e) {
-      items.push({ key: 'pl:' + pl, label: 'Playlist ' + pl, status: 'error', message: e instanceof Error ? e.message : String(e) });
+      problems.push(e instanceof Error ? e.message : String(e));
     }
   }
+  if (problems.length) toast(problems.join(' · '));
   const whole = state.userTracks.filter((r) => !r.clip);
-  const existing = new Set(whole.map((r) => r.video.videoId));
-  for (const id of videoIds) {
-    if (existing.has(id)) items.push({ key: 'v:' + id, label: whole.find((r) => r.video.videoId === id)!.title, status: 'done', message: 'Already here', trackId: trackIdForVideo(id) });
-  }
-  // A YouTube playlist also becomes a playlist here (once), holding the songs that made it in.
-  const filePlaylists = () => {
-    for (const g of groups) {
-      const have = new Set(state.userTracks.map((r) => r.id));
-      const tids = g.ids.map(trackIdForVideo).filter((t) => have.has(t));
-      if (!tids.length || state.playlists.some((p) => p.name === g.title)) continue;
-      createPlaylistWith(g.title, tids);
+  const known = new Set(whole.map((r) => r.video.videoId));
+  const fileInLibrary = (tids: TrackId[]) => {
+    const missing = tids.filter((t) => !state.libraryIds.has(t) && state.index?.get(t));
+    if (!missing.length) return 0;
+    const lib = [...state.library, ...missing.map((t) => entryFor(state.index!, t))];
+    saveLibrary(lib);
+    set(recomputeDerived({ library: lib, libraryIds: new Set(lib.map((e) => e.trackId)), lastAdded: { id: missing[missing.length - 1], at: performance.now() } }));
+    return missing.length;
+  };
+  const allTids = () => videoIds.map(trackIdForVideo).filter((t) => state.index?.get(t));
+  const finish = () => {
+    const tids = allTids();
+    if (save) {
+      const n = fileInLibrary(tids);
+      const title = n === 1 ? state.index?.get(tids.find((t) => state.libraryIds.has(t))!)?.track.title : '';
+      if (n) toast(n === 1 && title ? `Added “${title}” to My Library` : `Added ${n} songs to My Library`);
+      else if (tids.length) toast(tids.length === 1 ? 'Already in My Library' : 'Already in My Library');
+    }
+    if (opts.asPlaylist)
+      for (const g of groups) {
+        const ids = g.ids.map(trackIdForVideo).filter((t) => state.index?.get(t));
+        if (ids.length && !state.playlists.some((p) => p.name === g.title)) createPlaylistWith(g.title, ids);
+      }
+    if (!opts.play || !tids.length) return;
+    if (groups.length) {
+      const first = groups[0].ids.map(trackIdForVideo).filter((t) => state.index?.get(t));
+      playQueue(first, groups[0].title);
+      if (!save) toast(`Playing “${groups[0].title}”`, { label: 'Add all to My Library', run: () => fileInLibrary(first) && toast(`Added ${first.length} songs to My Library`) });
+    } else {
+      if (tids.length > 1) playQueue(tids, 'From YouTube');
+      else loadTrack(tids[0], { autoplay: true });
     }
   };
-  const playFirst = () => {
-    const first = groups.length && opts.play ? groups[0].ids.map(trackIdForVideo).filter((t) => state.index?.get(t)) : [];
-    if (first.length) playQueue(first, groups[0].title);
-  };
-  if (opts.play && !groups.length && videoIds.length && existing.has(videoIds[0])) loadTrack(trackIdForVideo(videoIds[0]), { autoplay: true });
-  videoIds = videoIds.filter((id) => !existing.has(id));
-  for (const id of videoIds) items.push({ key: 'v:' + id, label: id, status: 'fetching' });
-  set({ imports: [...items, ...state.imports.filter((i) => !items.some((n) => n.key === i.key))] });
-  if (!videoIds.length) {
-    filePlaylists();
-    playFirst();
-    return;
-  }
+  const fresh = videoIds.filter((id) => !known.has(id));
+  if (save) for (const id of fresh) items.push({ key: 'v:' + id, label: id, status: 'fetching' });
+  if (items.length) set({ imports: [...items, ...state.imports.filter((i) => !items.some((n) => n.key === i.key))] });
+  if (!fresh.length) return finish();
 
   let meta: Map<string, YouTubeVideo | YouTubeError>;
   try {
-    meta = await videoMeta(videoIds);
-  } catch (e) {
-    for (const id of videoIds) setImport('v:' + id, { status: 'error', message: 'Could not reach YouTube.' });
+    meta = await videoMeta(fresh);
+  } catch {
+    for (const id of fresh) setImport('v:' + id, { status: 'error', message: 'Could not reach YouTube.' });
+    if (!save) toast('Could not reach YouTube.');
     return;
   }
   const added: UserTrackRecord[] = [];
-  for (const id of videoIds) {
+  for (const id of fresh) {
     const m = meta.get(id)!;
     if (m instanceof YouTubeError) {
       setImport('v:' + id, { status: 'error', message: m.message });
+      if (!save && fresh.length === 1) toast(m.message);
       continue;
     }
     const { artist, title } = parseMusicTitle(m.rawTitle, m.channel);
@@ -407,20 +428,9 @@ export async function importFromYouTube(text: string, opts: { play?: boolean } =
     added.push({ id: tid, video: m, artist, title, analysis: unanalysed(tid, 'Looking up audio analysis…'), addedAt: Date.now(), status: 'pending' });
     setImport('v:' + id, { label: `${title} — ${artist}`, status: 'analysing', trackId: tid });
   }
-  if (!added.length) {
-    filePlaylists();
-    return;
-  }
-  rebuildWith([...state.userTracks, ...added]);
-  // file them in My Library (references only)
-  const lib = [...state.library];
-  for (const r of added) if (!state.libraryIds.has(r.id)) lib.push(entryFor(state.index!, r.id));
-  saveLibrary(lib);
-  set(recomputeDerived({ library: lib, libraryIds: new Set(lib.map((e) => e.trackId)), lastAdded: { id: added[added.length - 1].id, at: performance.now() } }));
-  toast(added.length === 1 ? `Added “${added[0].title}”` : `Added ${added.length} songs`);
-  filePlaylists();
-  if (groups.length) playFirst();
-  else if (opts.play) loadTrack(added[0].id, { autoplay: true });
+  if (added.length) rebuildWith([...state.userTracks, ...added]);
+  finish();
+  // the music intelligence works in the background, whether or not the songs were saved
   for (const r of added) await analyseRecord(r.id);
 }
 
@@ -547,7 +557,9 @@ export function applyMeasurement(id: TrackId, measured: AudioAnalysis): 'placed'
   );
   const names = ['C', 'C♯', 'D', 'E♭', 'E', 'F', 'F♯', 'G', 'A♭', 'A', 'B♭', 'B'];
   const what = `${Math.round(measured.bpm)} BPM · ${names[measured.key]} ${measured.mode}`;
-  if (outcome === 'placed') toast(`Measured “${r.title}” on your PC (${what}) — it now has its own colour and place`, { label: 'Show', run: () => focusTrack(id) });
+  if (!state.settings.showDetails) {
+    /* quietly: the song simply gets its colour and place */
+  } else if (outcome === 'placed') toast(`Measured “${r.title}” on your PC (${what}) — it now has its own colour and place`, { label: 'Show', run: () => focusTrack(id) });
   else if (outcome === 'refined') toast(`Updated “${r.title}” with a longer measurement (${what})`);
   return outcome;
 }

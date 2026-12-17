@@ -3,16 +3,16 @@
  * progress of songs being added (from results or pasted links).
  */
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { focusTrack, importFromYouTube, openSearch, setPanel, useStore, type ImportItem } from '../state/store';
+import { focusTrack, importFromYouTube, openSearch, removeFromLibrary, setPanel, useStore, type ImportItem } from '../state/store';
 import { searchPlaylists, searchVideos, wantsPlaylists, YouTubeError, type PlaylistResult, type SearchResult } from '../services/youtube';
 import { trackIdForVideo } from '../services/userTracks';
 import { YouTubeBadge } from './YouTubeBadge';
 
 const STATUS_LABEL: Record<ImportItem['status'], string> = {
   fetching: 'Adding…',
-  analysing: 'Added · analysing…',
+  analysing: 'Added',
   done: 'Added',
-  unanalysed: 'Added · not analysed',
+  unanalysed: 'Added',
   error: 'Not added',
 };
 
@@ -69,7 +69,7 @@ function PlaylistResults({ q, apiKey }: { q: string; apiKey: string }) {
               <button
                 className="yt-r-main"
                 onClick={() => void importFromYouTube(`https://www.youtube.com/playlist?list=${r.playlistId}`, { play: true })}
-                aria-label={`Play the playlist ${r.title} and add its songs to My Library`}
+                aria-label={`Play the playlist ${r.title}`}
               >
                 {r.thumbnail ? <img src={r.thumbnail} alt="" width={128} height={72} loading="lazy" /> : <span className="yt-r-ph" />}
                 <span className="yt-r-text">
@@ -77,9 +77,14 @@ function PlaylistResults({ q, apiKey }: { q: string; apiKey: string }) {
                   <span className="yt-r-sub">Playlist · {r.channel}</span>
                 </span>
               </button>
-              <button className="pill-btn" onClick={() => void importFromYouTube(`https://www.youtube.com/playlist?list=${r.playlistId}`)} aria-label={`Add every song of ${r.title} to My Library`}>
-                + Add all
-              </button>
+              <span className="yt-pl-actions">
+                <button className="pill-btn" onClick={() => void importFromYouTube(`https://www.youtube.com/playlist?list=${r.playlistId}`, { save: true })} aria-label={`Add every song of ${r.title} to My Library`}>
+                  + Add all
+                </button>
+                <button className="pill-btn ghost" onClick={() => void importFromYouTube(`https://www.youtube.com/playlist?list=${r.playlistId}`, { save: true, asPlaylist: true })} aria-label={`Save ${r.title} as a playlist`}>
+                  Save as playlist
+                </button>
+              </span>
             </li>
           ))}
         </ul>
@@ -93,6 +98,7 @@ export const YT_DEBOUNCE_MS = 900;
 
 export function ImportStatus() {
   const imports = useStore((s) => s.imports);
+  const details = useStore((s) => s.settings.showDetails);
   if (!imports.length) return null;
   return (
     <ul className="import-list" aria-live="polite" aria-label="Songs being added">
@@ -102,8 +108,8 @@ export function ImportStatus() {
           <span className="imp-text">
             <span className="imp-label">{it.label}</span>
             <span className="imp-status">
-              {STATUS_LABEL[it.status]}
-              {it.message && it.status !== 'done' ? ` — ${it.message}` : ''}
+              {details && it.status === 'analysing' ? 'Added · analysing…' : details && it.status === 'unanalysed' ? 'Added · not analysed' : STATUS_LABEL[it.status]}
+              {it.message && (it.status === 'error' || (details && it.status !== 'done')) ? ` — ${it.message}` : ''}
             </span>
           </span>
           {it.trackId && it.status !== 'error' && it.status !== 'fetching' && (
@@ -119,8 +125,8 @@ export function ImportStatus() {
 
 export function YouTubeResults({ query, submitNonce }: { query: string; submitNonce: number }) {
   const key = useStore((s) => s.settings.youtubeApiKey.trim());
-  const userTracks = useStore((s) => s.userTracks);
-  const have = useMemo(() => new Set(userTracks.filter((r) => !r.clip).map((r) => r.video.videoId)), [userTracks]);
+  const libraryIds = useStore((s) => s.libraryIds);
+  const have = useMemo(() => new Set([...libraryIds].filter((t) => t.startsWith('yt:') && !t.includes('~')).map((t) => t.slice(3))), [libraryIds]);
   const q = query.trim();
   const [results, setResults] = useState<SearchResult[] | null>(cache.get(q.toLowerCase()) ?? null);
   const [err, setErr] = useState<string | null>(null);
@@ -193,16 +199,10 @@ export function YouTubeResults({ query, submitNonce }: { query: string; submitNo
             <ul className="yt-results">
               {results.map((r) => {
                 const added = have.has(r.videoId);
-                const play = () => {
-                  if (added) {
-                    openSearch(false);
-                    focusTrack(trackIdForVideo(r.videoId), 'library');
-                  }
-                  void importFromYouTube(r.videoId, { play: true });
-                };
+                const play = () => void importFromYouTube(r.videoId, { play: true });
                 return (
                   <li key={r.videoId}>
-                    <button className="yt-r-main" onClick={play} aria-label={`Play ${r.rawTitle}${added ? '' : ' and add it to My Library'}`}>
+                    <button className="yt-r-main" onClick={play} aria-label={`Play ${r.rawTitle}`}>
                       <img src={r.thumbnail} alt="" width={128} height={72} loading="lazy" />
                       <span className="yt-r-text">
                         <span className="yt-r-title">{r.rawTitle}</span>
@@ -211,8 +211,8 @@ export function YouTubeResults({ query, submitNonce }: { query: string; submitNo
                     </button>
                     <button
                       className={'pill-btn' + (added ? ' on' : '')}
-                      onClick={() => (added ? play() : void importFromYouTube(r.videoId))}
-                      aria-label={added ? `${r.rawTitle} is in My Library` : `Add ${r.rawTitle} to My Library`}
+                      onClick={() => (added ? removeFromLibrary(trackIdForVideo(r.videoId)) : void importFromYouTube(r.videoId, { save: true }))}
+                      aria-label={added ? `${r.rawTitle} is in My Library — tap to remove` : `Add ${r.rawTitle} to My Library`}
                     >
                       {added ? '✓' : '+ Add'}
                     </button>

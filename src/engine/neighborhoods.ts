@@ -61,8 +61,8 @@ export const NEIGHBORHOODS: Neighborhood[] = PROTOS.map(({ id, name, description
  */
 export const UNANALYSED_HARBOUR: Neighborhood = {
   id: 'unanalysed',
-  name: 'Not yet analysed',
-  description: 'Songs we found no audio analysis for. Their colour and place are unknown, not guessed.',
+  name: 'Still finding their place',
+  description: 'Songs whose sound we haven’t placed yet. They move to their spot on the map as soon as we know how they sound.',
   anchor: { x: 0, y: -17 },
 };
 NEIGHBORHOODS.push(UNANALYSED_HARBOUR);

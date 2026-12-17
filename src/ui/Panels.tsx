@@ -303,6 +303,17 @@ export function SettingsPanel({ rendererKind }: { rendererKind: string }) {
             ))}
           </div>
         </div>
+        <div className="section">
+          <h3>Technical details</h3>
+          <div className="segmented" role="radiogroup" aria-label="Technical details">
+            {([false, true] as const).map((on) => (
+              <button key={String(on)} role="radio" aria-checked={settings.showDetails === on} className={settings.showDetails === on ? 'on' : ''} onClick={() => updateSettings({ showDetails: on })}>
+                {on ? 'Show' : 'Hide'}
+              </button>
+            ))}
+          </div>
+          <p className="muted small">Show how each song was identified and measured: sources, lookups and confidence. Hidden, the app shows only the music.</p>
+        </div>
         <YouTubeKeySection />
         <AnthropicKeySection />
         <GetSongBpmKeySection />

@@ -26,6 +26,7 @@ function useDebounced<T>(value: T, ms: number): T {
 export function SearchSheet() {
   const open = useStore((s) => s.search.open);
   const scope = useStore((s) => s.search.scope);
+  const showDetails = useStore((s) => s.settings.showDetails);
   const query = useStore((s) => s.search.query);
   const index = useStore((s) => s.index);
   const libraryIds = useStore((s) => s.libraryIds);
@@ -43,9 +44,8 @@ export function SearchSheet() {
   // a pasted link is added (and played) straight away
   useEffect(() => {
     if (!open || !looksLikeLink(query)) return;
-    const links = parseYouTubeLinks(query);
-    setSearch({ query: '' });
-    void importFromYouTube(query, { play: links.videoIds.length === 1 && !links.playlistIds.length });
+        setSearch({ query: '' });
+    void importFromYouTube(query, { play: true });
   }, [query, open]);
 
   useEffect(() => {
@@ -78,11 +78,10 @@ export function SearchSheet() {
 
   if (!open) return null;
 
-  /** Tapping a result adds it to My Library (if it isn't there yet) and plays it. */
+  /** Tapping a result plays it. Listening is not saving: adding is the + button. */
   const openTrack = (id: TrackId) => {
-    if (!getState().libraryIds.has(id)) addToLibrary(id);
     loadTrack(id, { autoplay: true });
-    focusTrack(id, 'library');
+    focusTrack(id);
     select(id);
     openSearch(false);
   };
@@ -109,7 +108,7 @@ export function SearchSheet() {
             value={query}
             onChange={(e) => setSearch({ query: e.target.value })}
             onKeyDown={(e) => e.key === 'Escape' && openSearch(false)}
-            placeholder={scope === 'library' ? 'Search My Library, or paste a link to add' : 'Songs, artists, moods, or paste a YouTube link'}
+            placeholder={scope === 'library' ? 'Search My Library, or paste a link to play' : 'Songs, artists, moods, or paste a YouTube link'}
             aria-label={scope === 'library' ? 'Search My Library' : 'Search Discover'}
             enterKeyHint="search"
             autoComplete="off"
@@ -233,9 +232,9 @@ export function SearchSheet() {
         )}
         {/* My Library searches only your own songs; YouTube is searched from Discover */}
         {scope !== 'library' && <YouTubeResults query={debounced} submitNonce={submitNonce} />}
-        <p className="provenance">
+        {showDetails && <p className="provenance">
           Discover holds real popular songs (ListenBrainz) placed by measured features (AcousticBrainz). Songs play in YouTube’s own player; your own songs get their colour from AcousticBrainz or from Sonic Listener on your PC.
-        </p>
+        </p>}
       </div>
     </section>
   );

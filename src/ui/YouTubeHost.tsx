@@ -324,6 +324,16 @@ export function YouTubeHost() {
     writeItem(POP_KEY, on ? '1' : null);
   };
 
+  // Opening Now Playing brings a popped-out player back to its place there
+  // (the same player moves: no reload, playback carries on).
+  const npOpen = useStore((s) => s.nowPlayingOpen);
+  const wasNpOpen = useRef(npOpen);
+  useEffect(() => {
+    if (npOpen && !wasNpOpen.current && poppedRef.current) popOut(false);
+    wasNpOpen.current = npOpen;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [npOpen]);
+
   // Create the player once it is first needed.
   useEffect(() => {
     if (!active || playerRef.current) return;
