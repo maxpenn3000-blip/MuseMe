@@ -133,6 +133,8 @@ export interface AppState {
   immersiveReturnWorld: WorldId | null;
   /** Zen: in the immersive view, hide everything but the landscape and the player. */
   zen: boolean;
+  /** The Music Connection Map, open from this node (null: closed). */
+  mapStart: string | null;
   /** Your tags and collections (engine/tags.ts), saved as tags:v1. */
   tags: T.TagState;
   /** Bumped when a music profile arrives (profiles live outside the state; see artistProfileOf). */
@@ -196,6 +198,7 @@ let state: AppState = {
   lastAdded: null,
   plays: 0,
   profilesRev: 0,
+  mapStart: null,
   tags: loadTags(),
 };
 
@@ -1558,6 +1561,11 @@ export function openLibrary(section: LibrarySection, detail: string | null = nul
     settingsOpen: false,
     search: { ...state.search, open: false },
   });
+}
+
+/** Open the Music Connection Map from a node ("song:<id>", "artist:<name>"…), or close it. */
+export function openConnectionMap(start: string | null) {
+  set({ mapStart: start, ...(start ? { inspectId: null, nowPlayingOpen: false } : {}) });
 }
 
 export function setLibraryDetail(detail: string | null) {

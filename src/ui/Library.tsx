@@ -3,6 +3,7 @@ import type { TrackId } from '../data/types';
 import { decades, filterKey, filterSongs, groupBy, type LibraryFilter, type SongFacts } from '../engine/libraryFilter';
 import { albumRef, itemsWith, songTags, TAG_CATEGORIES, type ItemRef, type TagCategory } from '../engine/tags';
 import { normalize } from '../engine/world';
+import { nodeId } from '../engine/connections';
 import {
   albumOf,
   artistProfileOf,
@@ -12,6 +13,7 @@ import {
   getState,
   inspect,
   mergeTagsById,
+  openConnectionMap,
   openLibrary,
   playQueue,
   removeFromCollectionById,
@@ -85,6 +87,15 @@ function useSongFacts(): SongFacts[] {
   }, [index, libraryIds, likes, tags, playlists, rev]);
 }
 
+/** Open the connection map from the song playing (if it's yours), else your most-present artist. */
+function openMap() {
+  const s = getState();
+  const playing = s.player.trackId;
+  if (playing && s.libraryIds.has(playing)) return openConnectionMap(nodeId('song', playing));
+  const top = groupBy([...s.libraryIds].map((id) => s.index?.get(id)?.artistName ?? ''), (a) => a || undefined)[0];
+  if (top) openConnectionMap(nodeId('artist', top.key));
+}
+
 export function LibrarySheet() {
   const open = useStore((s) => s.playlistsOpen);
   const section = useStore((s) => s.librarySection);
@@ -103,6 +114,9 @@ export function LibrarySheet() {
         <h2>
           My Library <span className="muted small">{count} songs</span>
         </h2>
+        <button className="chip small" onClick={() => openMap()} disabled={!count} title="See how your music connects">
+          Connections
+        </button>
         <button className="icon-btn" onClick={() => setPlaylistsOpen(false)} aria-label="Close library">
           <CloseIcon />
         </button>

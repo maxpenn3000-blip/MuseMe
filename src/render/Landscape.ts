@@ -1151,6 +1151,8 @@ export class Landscape {
       player: () => ({ ...getState().player }),
       libraryCount: () => getState().libraryIds.size,
       add: (id: TrackId) => addToLibrary(id),
+      remove: (id: TrackId) => removeFromLibrary(id),
+      similar: (id: TrackId, k = 5) => getState().index?.soundsLike(id, k).map((x) => ({ id: x.id, s: x.s })) ?? [],
       tags: () => getState().tags,
       play: (id: TrackId) => loadTrack(id, { autoplay: true }),
       inspect: (id: TrackId) => inspect(id),

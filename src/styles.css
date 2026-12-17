@@ -620,3 +620,29 @@ details.small summary { cursor: pointer; }
 .mood-chip.suggested { background: none; border: 1px dashed rgba(255, 170, 210, 0.55); }
 .mood-chip.on { background: rgba(255, 170, 210, 0.28); }
 .mood-chip:disabled { opacity: 0.8; cursor: default; }
+
+/* Music Connection Map */
+.conn-map { position: absolute; inset: 0; z-index: 42; display: grid; grid-template-rows: auto 1fr auto; background: radial-gradient(circle at 50% 40%, #1e1830, #08070e 75%); animation: fade 0.2s ease-out; }
+.cm-head { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: space-between; padding: calc(12px + var(--safe-top)) 16px 8px; }
+.cm-head h2 { margin: 0; font-size: 20px; }
+.cm-controls { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.cm-toggle { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; cursor: pointer; }
+.cm-svg { width: 100%; height: 100%; touch-action: none; cursor: grab; user-select: none; }
+.cm-edge { stroke-width: 1.4; }
+.cm-edge.yours { stroke: rgba(235, 230, 255, 0.55); }
+.cm-edge.discovered { stroke: rgba(140, 220, 255, 0.6); stroke-dasharray: 4 4; }
+.cm-edge.hot { stroke-width: 2.6; }
+.cm-edge.yours.hot { stroke: rgba(255, 255, 255, 0.95); }
+.cm-edge.discovered.hot { stroke: rgba(160, 235, 255, 1); }
+.cm-node { cursor: pointer; outline: none; }
+.cm-node text { fill: rgba(255, 255, 255, 0.82); font-size: 10.5px; paint-order: stroke; stroke: rgba(8, 7, 14, 0.85); stroke-width: 3px; pointer-events: none; }
+.cm-node circle:not(.cm-hit), .cm-node rect { stroke: rgba(0, 0, 0, 0.5); stroke-width: 1; }
+.cm-node.open circle, .cm-node.open rect { stroke: rgba(255, 255, 255, 0.6); stroke-width: 1.5; }
+.cm-node.sel circle, .cm-node.sel rect, .cm-node:focus-visible circle, .cm-node:focus-visible rect { stroke: #fff; stroke-width: 3; }
+.cm-node.sel text { fill: #fff; font-weight: 600; }
+.cm-panel { margin: 0 12px 6px; padding: 12px 14px; border-radius: 18px; background: var(--glass-strong); backdrop-filter: blur(24px); display: grid; gap: 8px; max-height: 34vh; overflow-y: auto; }
+.cm-panel > div:first-child { display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; }
+.cm-why { list-style: none; margin: 0; padding: 0; display: grid; gap: 3px; font-size: 13px; }
+.cm-hint { text-align: center; margin: 0 0 calc(8px + var(--safe-bottom)); }
+.inspect-sheet { z-index: 22; }
+.cm-node .cm-hit { fill: transparent; stroke: none !important; }

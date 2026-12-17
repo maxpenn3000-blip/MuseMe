@@ -158,7 +158,17 @@ Introspective).
 - The gradient colour stays mood-based (never genre). Your mood tags refine
   it. Mood listening sessions and mood filters use the same tags.
 
-### Stage 6 (P3): Music Connection Map
+### Stage 6 (P3): Music Connection Map: **done**
+Built in `engine/connections.ts` (graph, neighbours, deterministic layout;
+tested) and `ui/ConnectionMap.tsx` (SVG). Opens from the Library
+(**Connections**, starting from the song playing or your most-present artist)
+or from a song's Details. Nodes: songs (in their colour), artists, albums,
+playlists, tags, moods, collections, Liked. Solid lines are yours; dashed lines
+were discovered (similar artists named by sources, the 3 closest-sounding
+songs at least moderately alike, ±2 BPM, suggested moods for moods you use).
+Tap to select (the panel says why each neighbour is connected; Play, Open,
+Start from here), double-tap or Enter to expand. Few / Some / Many density,
+line-type toggles, drag to pan, scroll to zoom, Reset.
 - An interactive graph of your library: songs, albums, artists, playlists,
   tags and moods.
 - Two kinds of lines, drawn differently: **yours** (tags, likes, playlists,

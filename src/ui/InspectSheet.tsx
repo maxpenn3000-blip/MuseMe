@@ -1,5 +1,6 @@
 import { CollectionPicker, MoodPicker, TagEditor } from './Tags';
-import { ensureProfiles } from '../state/store';
+import { ensureProfiles, openConnectionMap } from '../state/store';
+import { mapStartFor } from './ConnectionMap';
 import { FACT_SOURCE_LABEL, type FactSource } from '../services/songFacts';
 import { useEffect, useMemo, useState } from 'react';
 import type { AudioAnalysis } from '../data/types';
@@ -203,6 +204,11 @@ export function InspectSheet() {
         <button className="pill-btn" onClick={() => { focusTrack(v.track.id); inspect(null); }}>
           <TargetIcon width={16} height={16} /> Show
         </button>
+        {mapStartFor(v.track.id) && (
+          <button className="pill-btn" onClick={() => openConnectionMap(mapStartFor(v.track.id))}>
+            Connections
+          </button>
+        )}
       </div>
       <div className="sheet-body">
         <div className="section inspect-tags">

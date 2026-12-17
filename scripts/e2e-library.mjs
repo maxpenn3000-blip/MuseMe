@@ -176,6 +176,51 @@ const albums = await page.locator('.pl-list .fam-title').allTextContents();
 check('Albums lists the albums songs were identified on', albums.length >= 3, albums.join(','));
 await page.screenshot({ path: 'docs/screenshots/62-library-albums.png' });
 
+// the Music Connection Map (with two more songs that sound like Karma Police, so there is something to discover)
+const near = await page.evaluate((x) => window.__sonic.similar(x, 2), id(songs.karma));
+for (const n of near) await page.evaluate((x) => window.__sonic.add(x), n.id);
+await page.locator('.library-sheet').getByRole('button', { name: 'Connections' }).click();
+await page.waitForSelector('.conn-map .cm-node');
+check('the Library opens the connection map', (await page.locator('.cm-node').count()) >= 3);
+await page.keyboard.press('Escape');
+await details(songs.karma);
+await page.locator('.inspect-actions').getByRole('button', { name: 'Connections' }).click();
+await page.waitForSelector('.conn-map .cm-node');
+const nodes0 = await page.locator('.cm-node').count();
+const kinds = await page.locator('.cm-node').evaluateAll((els) => els.map((e) => e.getAttribute('aria-label')));
+check('a song’s Details opens the map from that song, with its connections', nodes0 >= 3 && kinds.some((k) => /^Artist: Radiohead/.test(k)) && kinds.some((k) => k === `Song: ${songs.karma.title}`), kinds.slice(0, 8).join(' | '));
+await page.locator('.cm-node[aria-label="Artist: Radiohead"]').click();
+await page.getByRole('button', { name: 'Show its connections' }).click();
+await page.waitForTimeout(200);
+const nodes1 = await page.locator('.cm-node').count();
+const why = await page.locator('.cm-why').textContent();
+check('expanding a node adds its connections, each saying why', nodes1 > nodes0 && /song and artist|tagged|sounds alike|same tempo|in the collection/.test(why), `${nodes0}→${nodes1}: ${why.slice(0, 120)}`);
+await page.getByRole('radio', { name: 'Many' }).click();
+for (const label of [`Song: ${songs.nude.title}`, `Song: ${songs.teardrop.title}`]) {
+  const n = page.locator(`.cm-node[aria-label="${label}"]`);
+  if (await n.count()) await n.dblclick();
+}
+await page.waitForTimeout(200);
+const yoursN = await page.locator('.cm-svg line.cm-edge.yours').count();
+const foundN = await page.locator('.cm-svg line.cm-edge.discovered').count();
+const dash = async (k) => page.locator(`.cm-svg line.cm-edge.${k}`).first().evaluate((e) => getComputedStyle(e).strokeDasharray);
+check('your connections and discovered ones are both drawn, differently', yoursN > 0 && foundN > 0 && (await dash('yours')) !== (await dash('discovered')), `yours ${yoursN}, discovered ${foundN}`);
+const found = await page.locator('.cm-svg line.cm-edge.discovered title').allTextContents();
+check('discovered lines come from measurements and sources (sound, tempo, similar artists, suggested moods)', found.every((t) => /sounds alike|same tempo|similar artists|^sounds /.test(t)), [...new Set(found)].join(', '));
+const nodesMany = await page.locator('.cm-node').count();
+await page.getByRole('checkbox', { name: /Discovered/ }).uncheck();
+const noFound = await page.locator('.cm-svg line.cm-edge.discovered').count();
+await page.getByRole('radio', { name: 'Few' }).click();
+const few = await page.locator('.cm-node').count();
+check('line-type and density controls filter the map', noFound === 0 && few < nodesMany, `discovered ${noFound}, nodes ${nodesMany}→${few}`);
+await page.screenshot({ path: 'docs/screenshots/63-connection-map.png' });
+await page.locator('.cm-panel').getByRole('button', { name: /Play/ }).click();
+const pl = await page.evaluate(() => window.__sonic.player());
+check('a node plays from the map', pl.queue.length >= 1 && pl.trackId,  `${pl.queue.length} ${pl.queueLabel}`);
+await page.keyboard.press('Escape');
+check('Escape closes the map', !(await page.locator('.conn-map').count()));
+for (const n of near) await page.evaluate((x) => window.__sonic.remove(x), n.id);
+
 // everything survives a reload
 await page.reload();
 await page.waitForFunction(() => window.__sonic && !document.querySelector('.boot-screen'));
