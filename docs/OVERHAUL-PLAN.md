@@ -52,8 +52,11 @@ works, and adds tests.
 | Source | Gives | Access | Use |
 | --- | --- | --- | --- |
 | MusicBrainz | genres and tags (community-voted), release date, album, artist ids | free, no key, 1 request/s | yes: stage 2 |
-| ListenBrainz | similar artists, popularity | free, no key | yes: stages 1–2 |
-| Last.fm | track and artist tags, similar artists and tracks | free API key (user's own) | yes, optional: stage 2 |
+| ListenBrainz | similar artists, popularity | free, no key; since late 2026 it sometimes answers automated requests with a browser check | optional: used when it answers plainly, skipped otherwise |
+| Wikidata | genres, origin (a second, independent vote) | free, no key | yes: stage 2 (browser only; not reachable from the build server) |
+| Deezer | related artists | official public API, no key (JSONP) | yes: stage 2 |
+| Last.fm | track and artist tags, similar artists and tracks | free API key (user's own) | not built; optional later |
+| TinyFish, RYM, AOTY, Reddit pages | — | TinyFish needs a key and credits; RYM and AOTY block automated reads; Reddit's terms require permission for automated collection | **not used**. Manual research can go into your own tags |
 | AcousticBrainz | measured sound features (to 2022) | free | already used |
 | Deezer / GetSongBPM | tempo, key | free | already used |
 | YouTube related videos / Up Next | — | **not available**: the Data API removed related-video search in 2023, and the embedded player exposes no recommendations | fall back to our own engine |
@@ -87,7 +90,16 @@ search. Still to come: "not this" on a single song.
 - Preferences: more of this artist / more discovery, and "not this" on a song.
 - Plays are recorded as playback history (separate from the library).
 
-### Stage 2 (P1): one music profile per song
+### Stage 2 (P1): one music profile per song: **done**
+Built in `services/profiles.ts`, cached on the device in `profiles:v1` with a
+link to every source. **No mandatory paid service and no mandatory key**: the
+sources are MusicBrainz, Wikidata, Deezer and (when it answers) ListenBrainz.
+A source that fails is skipped and retried the next day; nothing waits for it.
+Now Playing shows album and year, origin, the genres the sources agree on and
+the similar artists (tap one to search). Up Next plays the named similar
+artists first. **Not this** (× on an Up Next song) skips a song, with a
+one-tap option to skip the artist; Settings › Up Next lists and clears them.
+
 - Unified profile: title, artist, album, release date, genres and subgenres,
   tempo, key, energy, danceability, mood, acoustic character, similar artists
   and tracks.
@@ -98,7 +110,13 @@ search. Still to come: "not this" on a single song.
 - Builds on the existing per-song facts and provenance. Missing fields are
   simply absent and never block playback.
 
-### Stage 3 (P1): universal tags
+### Stage 3 (P1): universal tags: **done**
+Built in `engine/tags.ts` (pure, tested) and saved as `tags:v1`. Tags have a
+kind (genre, mood, activity, era, other) and go on songs, artists, albums,
+playlists and collections; a song also carries its artist's, album's,
+playlists' and collections' tags. Details has a tag editor (autocomplete,
+suggestions from the profile and the release decade, each accepted or
+dismissed by you), artist tags, and a collection picker.
 - Central tag store: `tags` (id, name, category: genre, mood, activity, era or
   custom) and `assignments` (tag ↔ song, album, artist, playlist or
   collection). Many-to-many. Deleting a tag never deletes music.
@@ -108,14 +126,31 @@ search. Still to come: "not this" on a single song.
   Automatic updates never overwrite your tags.
 - Collections: named groups of anything, like playlists but unordered and mixed.
 
-### Stage 4 (P2): Library as a filterable space
+### Stage 4 (P2): Library as a filterable space: **done**
+The Library button (top bar, both worlds) opens sections: All Music,
+Playlists, Liked, Albums, Artists, Tags, Collections. All Music has one search
+over songs, artists, albums, playlists, tags and collections, filter chips
+(tags by kind, liked, decade, artist) with Match all / Match any and Clear,
+and Select for tagging, collecting or adding many songs to a playlist at
+once. Tags has rename, change kind, merge and delete (with undo).
+**Settings › Backup** saves one JSON file (never your keys) and restores it
+after showing what it holds. Filters live in `engine/libraryFilter.ts`.
 - Sections: All Music, Playlists, Liked, Albums, Artists, Tags, Collections.
 - One search over songs, artists, albums, playlists and tags.
 - Filter chips you can combine: tags, liked, artist, album, decade. **Match
   all** or **match any**. Results update as you change filters, and one tap
   clears them.
 
-### Stage 5 (P2): moods and the gradient
+### Stage 5 (P2): moods and the gradient: **done**
+Built in `engine/moodTags.ts`. Details shows the fourteen moods as chips; the
+ones the measured sound suggests are dotted, and a tap makes a mood yours (a
+mood tag like any other, also on whole artists). Your moods move the song's
+emotion estimate 45% of the way toward them, which refines its colour; its
+place on the map (how it sounds) never changes, and removing the mood brings
+the measured colour back. The My Mood lens counts songs you tagged with a
+mood as fully in it, and Library filters use the same tags. Six moods were
+added to the lens (Chill, Dark, Mysterious, Uplifting, Atmospheric,
+Introspective).
 - Fourteen moods: Dreamy, Romantic, Melancholic, Energetic, Chill, Dark,
   Euphoric, Nostalgic, Aggressive, Peaceful, Mysterious, Uplifting,
   Atmospheric, Introspective. They are suggested from the sound and are
@@ -123,7 +158,17 @@ search. Still to come: "not this" on a single song.
 - The gradient colour stays mood-based (never genre). Your mood tags refine
   it. Mood listening sessions and mood filters use the same tags.
 
-### Stage 6 (P3): Music Connection Map
+### Stage 6 (P3): Music Connection Map: **done**
+Built in `engine/connections.ts` (graph, neighbours, deterministic layout;
+tested) and `ui/ConnectionMap.tsx` (SVG). Opens from the Library
+(**Connections**, starting from the song playing or your most-present artist)
+or from a song's Details. Nodes: songs (in their colour), artists, albums,
+playlists, tags, moods, collections, Liked. Solid lines are yours; dashed lines
+were discovered (similar artists named by sources, the 3 closest-sounding
+songs at least moderately alike, ±2 BPM, suggested moods for moods you use).
+Tap to select (the panel says why each neighbour is connected; Play, Open,
+Start from here), double-tap or Enter to expand. Few / Some / Many density,
+line-type toggles, drag to pan, scroll to zoom, Reset.
 - An interactive graph of your library: songs, albums, artists, playlists,
   tags and moods.
 - Two kinds of lines, drawn differently: **yours** (tags, likes, playlists,

@@ -1,13 +1,15 @@
 import { useEffect, useRef, useState } from 'react';
 import { Landscape } from './render/Landscape';
-import { boot, openSearch, setPanel, startClock, inspect, useStore, getState, subscribe, setPlaylistsOpen, closeAddToPlaylist, setNowPlaying, setImmersive, setZen, skipBy } from './state/store';
+import { boot, openSearch, setPanel, startClock, inspect, useStore, getState, subscribe, setPlaylistsOpen, closeAddToPlaylist, setNowPlaying, setImmersive, setZen, skipBy, openConnectionMap } from './state/store';
 import { YouTubeHost } from './ui/YouTubeHost';
 import { ListenerChip } from './ui/ListenerChip';
 import { initListener } from './services/listenerClient';
 import { initListenerLearning } from './services/listenerLearning';
 import { NowPlaying } from './ui/NowPlaying';
 import { Immersive } from './ui/Immersive';
-import { AddToPlaylistDialog, PlaylistsSheet } from './ui/Playlists';
+import { AddToPlaylistDialog } from './ui/Playlists';
+import { LibrarySheet } from './ui/Library';
+import { ConnectionMap } from './ui/ConnectionMap';
 import type { CameraState } from './render/types';
 import { InspectSheet } from './ui/InspectSheet';
 import { EmptyLibrary, Hint, LensChips, MiniPlayer, MoodPanel, SettingsPanel, Toast, TopBar, ZoomControls } from './ui/Panels';
@@ -63,7 +65,8 @@ export function App() {
         openSearch(true);
       } else if (e.key === 'Escape') {
         const s = getState();
-        if (s.addToPlaylistIds) closeAddToPlaylist();
+        if (s.mapStart) openConnectionMap(null);
+        else if (s.addToPlaylistIds) closeAddToPlaylist();
         else if (s.inspectId) inspect(null);
         else if (s.zen) setZen(false);
         else if (s.immersive) setImmersive(false);
@@ -101,7 +104,8 @@ export function App() {
       <SearchSheet />
       <InspectSheet />
       <SettingsPanel rendererKind={rendererKind} />
-      <PlaylistsSheet />
+      <LibrarySheet />
+      <ConnectionMap />
       <MiniPlayer />
       <NowPlaying />
       <Immersive />

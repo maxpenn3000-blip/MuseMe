@@ -21,9 +21,14 @@ import type { Population } from '../engine/calibration';
 import { analyseSong, unanalysed } from '../services/acousticbrainz';
 import { analysisFromFacts, consensus, FACT_SOURCE_LABEL, gatherFacts, readingFromAnalysis, type SongFacts } from '../services/songFacts';
 import { clipOf, isYouTubeTrack, loadUserTracks, mergeUserTracks, saveUserTracks, staleRecords, trackIdForChapter, trackIdForVideo, type UserTrackRecord } from '../services/userTracks';
+import * as T from '../engine/tags';
+import { moodTagByName, refineWithMoods, suggestMoods } from '../engine/moodTags';
+import { filterKey, type LibraryFilter, type MatchMode } from '../engine/libraryFilter';
+import { artistKey, fetchArtistProfile, fetchSongProfile, isStale, loadProfiles, saveProfiles, type ArtistProfile, type SongProfile } from '../services/profiles';
 import { METADATA_MAX_AGE_MS, oEmbed, parseMusicTitle, parseYouTubeLinks, playlistVideoIds, videosDetails, YouTubeError, type YouTubeVideo } from '../services/youtube';
 
 export type SearchScope = 'discover' | 'library';
+export type LibrarySection = 'all' | 'playlists' | 'liked' | 'albums' | 'artists' | 'tags' | 'collections';
 export type DiscoveryDirection = 'balanced' | 'trending' | 'new';
 
 export interface Settings {
@@ -106,8 +111,15 @@ export interface AppState {
   plays: number;
   playlists: Playlist[];
   likes: Set<TrackId>;
+  /** The Library sheet (sections: all music, playlists, liked, albums, artists, tags, collections). */
   playlistsOpen: boolean;
   openPlaylistId: string | null;
+  librarySection: LibrarySection;
+  /** An album, artist, tag or collection opened inside its section. */
+  libraryDetail: string | null;
+  libraryFilters: LibraryFilter[];
+  libraryMatch: MatchMode;
+  libraryQuery: string;
   /** Non-null while the "Add to playlist" picker is open. */
   addToPlaylistIds: TrackId[] | null;
   nowPlayingOpen: boolean;
@@ -121,6 +133,12 @@ export interface AppState {
   immersiveReturnWorld: WorldId | null;
   /** Zen: in the immersive view, hide everything but the landscape and the player. */
   zen: boolean;
+  /** The Music Connection Map, open from this node (null: closed). */
+  mapStart: string | null;
+  /** Your tags and collections (engine/tags.ts), saved as tags:v1. */
+  tags: T.TagState;
+  /** Bumped when a music profile arrives (profiles live outside the state; see artistProfileOf). */
+  profilesRev: number;
 }
 
 const DEFAULT_SETTINGS: Settings = {
@@ -163,6 +181,11 @@ let state: AppState = {
   likes: new Set(loadLikes()),
   playlistsOpen: false,
   openPlaylistId: null,
+  librarySection: 'all',
+  libraryDetail: null,
+  libraryFilters: [],
+  libraryMatch: 'all',
+  libraryQuery: '',
   addToPlaylistIds: null,
   nowPlayingOpen: false,
   immersive: false,
@@ -174,6 +197,9 @@ let state: AppState = {
   cameraCommand: null,
   lastAdded: null,
   plays: 0,
+  profilesRev: 0,
+  mapStart: null,
+  tags: loadTags(),
 };
 
 export function getState(): AppState {
@@ -210,7 +236,12 @@ function recomputeDerived(patch: Partial<AppState> = {}): Partial<AppState> {
   if (!s.index) return patch;
   const mood = s.mood ? MOOD_BY_ID.get(s.mood) : undefined;
   const moodScores = new Map<TrackId, number>();
-  if (mood) for (const id of s.index.allIds) moodScores.set(id, moodScore(mood, s.index.get(id)!.analysis));
+  if (mood) {
+    const tagged = new Set<TrackId>();
+    const tag = s.tags.tags.find((t) => t.category === 'mood' && moodTagByName(t.name)?.id === mood.id);
+    if (tag) for (const it of T.itemsWith(s.tags, tag.id)) if (it.kind === 'song') tagged.add(it.ref);
+    for (const id of s.index.allIds) moodScores.set(id, tagged.has(id) ? 1 : moodScore(mood, measuredBeforeMoods.get(id) ?? s.index.get(id)!.analysis));
+  }
   const recommendations = recommend(s.index, [...s.libraryIds], { mood: s.mood, direction: s.settings.discoveryDirection });
   return { ...patch, moodScores, recommendations };
 }
@@ -296,8 +327,52 @@ function composeCatalog(userTracks: UserTrackRecord[]): Catalog {
     order: [...b.order],
     soundMap: b.soundMap,
   };
-  return mergeUserTracks(c, userTracks, basePopulation);
+  return applyMoodTags(mergeUserTracks(c, userTracks, basePopulation));
 }
+
+/** Measured analyses of songs whose colour your mood tags refined (mood suggestions read these). */
+const measuredBeforeMoods = new Map<TrackId, AudioAnalysis>();
+
+/** Your mood tags per song: on the song itself, or on its artist. */
+function moodTagsBySong(c: Catalog, tags: T.TagState): Map<TrackId, string[]> {
+  const out = new Map<TrackId, string[]>();
+  const moodTags = new Map(tags.tags.filter((t) => t.category === 'mood' && moodTagByName(t.name)).map((t) => [t.id, t.name]));
+  if (!moodTags.size) return out;
+  const byArtist = new Map<string, string[]>();
+  for (const a of tags.assignments) {
+    const name = moodTags.get(a.tagId);
+    if (!name) continue;
+    if (a.kind === 'song') out.set(a.ref, [...(out.get(a.ref) ?? []), name]);
+    else if (a.kind === 'artist') byArtist.set(a.ref, [...(byArtist.get(a.ref) ?? []), name]);
+  }
+  if (byArtist.size)
+    for (const [id, t] of c.tracks) {
+      const names = byArtist.get(c.artists.get(t.artistIds[0])?.name ?? '');
+      if (names) out.set(id, [...new Set([...(out.get(id) ?? []), ...names])]);
+    }
+  return out;
+}
+
+function applyMoodTags(c: Catalog): Catalog {
+  measuredBeforeMoods.clear();
+  for (const [id, names] of moodTagsBySong(c, state.tags)) {
+    const a = c.analyses.get(id);
+    if (!a) continue;
+    measuredBeforeMoods.set(id, a);
+    c.analyses.set(id, refineWithMoods(a, names));
+  }
+  return c;
+}
+const moodSignature = (tags: T.TagState) => {
+  const ids = new Set(tags.tags.filter((t) => t.category === 'mood' && moodTagByName(t.name)).map((t) => t.id + ':' + t.name));
+  return tags.assignments
+    .map((a) => tags.tags.find((t) => t.id === a.tagId))
+    .map((t, i) => (t && ids.has(t.id + ':' + t.name) ? `${t.name}>${tags.assignments[i].kind}:${tags.assignments[i].ref}` : ''))
+    .filter(Boolean)
+    .sort()
+    .join('|');
+};
+let moodRebuild: number | undefined;
 
 /**
  * Rebuild the index after user tracks change. Library coordinates stay
@@ -831,12 +906,269 @@ function defaultQueue(id: TrackId): { queue: TrackId[]; label: string; reasons: 
   if (!index) return { queue: [id], label: '', reasons: {} };
   const v = index.get(id)!;
   const inLibrary = state.libraryIds.has(id) && state.world === 'library';
-  const picks = buildUpNext(index, id, { scope: inLibrary ? state.libraryIds : undefined, exclude: recentlyPlayed(), mix: state.settings.upNextMix });
+  const picks = buildUpNext(index, id, { scope: inLibrary ? state.libraryIds : undefined, exclude: recentlyPlayed(), mix: state.settings.upNextMix, ...upNextHints(id) });
   return {
     queue: [id, ...picks.map((p) => p.id)],
     label: inLibrary ? `My Library · based on “${v.track.title}”` : `Based on “${v.track.title}”`,
     reasons: Object.fromEntries(picks.map((p) => [p.id, p.label])),
   };
+}
+
+// ── tags and collections (engine/tags.ts) ──
+// a function declaration (hoisted): the initial state above reads it
+function tagsKey() {
+  return 'sonic-landscape:tags:v1';
+}
+function loadTags(): T.TagState {
+  try {
+    return T.sanitizeTags(JSON.parse(localStorage.getItem(tagsKey()) || '{}'));
+  } catch {
+    return T.emptyTags();
+  }
+}
+function commitTags(tags: T.TagState) {
+  const moodsChanged = moodSignature(tags) !== moodSignature(state.tags);
+  set({ tags });
+  if (moodsChanged && state.index) {
+    // your moods refine colours: rebuild the landscape once the tagging settles
+    window.clearTimeout(moodRebuild);
+    moodRebuild = window.setTimeout(() => rebuildWith(state.userTracks), 250);
+  }
+  try {
+    localStorage.setItem(tagsKey(), JSON.stringify({ version: 1, ...tags }));
+  } catch {
+    toast('Couldn’t save tags on this device (storage is full)');
+  }
+}
+
+/** The album a song belongs to, for tagging: its real album when known. */
+export function albumOf(id: TrackId): string | undefined {
+  const v = state.index?.get(id);
+  if (!v) return undefined;
+  const t = v.albumTitle;
+  return songProfileOf(id)?.album ?? (t && t !== 'YouTube' && t !== v.track.title ? t : undefined);
+}
+
+/** Put a tag (made if new) on items. */
+export function tagItems(name: string, items: T.ItemRef[], category: T.TagCategory = 'custom'): T.Tag | null {
+  const [s1, tag] = T.ensureTag(state.tags, name, category);
+  if (!tag) return null;
+  commitTags(T.assign(s1, tag.id, items));
+  return tag;
+}
+export function untagItems(tagId: string, items: T.ItemRef[]) {
+  commitTags(T.unassign(state.tags, tagId, items));
+}
+export function renameTagById(tagId: string, name: string) {
+  commitTags(T.renameTag(state.tags, tagId, name));
+}
+export function setTagCategory(tagId: string, category: T.TagCategory) {
+  commitTags(T.setCategory(state.tags, tagId, category));
+}
+export function mergeTagsById(from: string, into: string) {
+  commitTags(T.mergeTags(state.tags, from, into));
+}
+export function deleteTagById(tagId: string) {
+  const before = state.tags;
+  const tag = before.tags.find((t) => t.id === tagId);
+  commitTags(T.deleteTag(before, tagId));
+  if (tag) toast(`Tag “${tag.name}” deleted. Your music is untouched.`, { label: 'Undo', run: () => commitTags(before) });
+}
+export function dismissSuggestion(item: T.ItemRef, name: string) {
+  commitTags(T.dismiss(state.tags, item, name));
+}
+
+/** Tag suggestions for a song: genres from its profile, its decade, and moods from how it sounds. Never applied on their own. */
+export function suggestedTags(id: TrackId): T.Suggestion[] {
+  const v = state.index?.get(id);
+  if (!v) return [];
+  const out: T.Suggestion[] = [];
+  const sp = songProfileOf(id);
+  const ap = artistProfileOf(v.artistName);
+  for (const g of [...(sp?.genres ?? []), ...(ap?.genres ?? [])].slice(0, 6)) out.push({ name: g.name, category: 'genre', from: g.sources.length > 1 ? 'agreed by public sources' : 'MusicBrainz genres' });
+  const year = Number(sp?.releaseDate?.slice(0, 4));
+  if (year > 1900) out.push({ name: `${Math.floor(year / 10) * 10}s`, category: 'era', from: 'release date' });
+  return T.openSuggestions(state.tags, { kind: 'song', ref: id }, out);
+}
+/** Moods the measured sound suggests (before your own mood tags refined it). */
+export function moodSuggestions(id: TrackId): string[] {
+  const a = measuredBeforeMoods.get(id) ?? state.index?.get(id)?.analysis;
+  return a ? suggestMoods(a).map((m) => m.name) : [];
+}
+/** Your mood tags on a song (its own and its artist's). */
+export function moodTagsOf(id: TrackId): string[] {
+  const v = state.index?.get(id);
+  if (!v) return [];
+  const names = new Set<string>();
+  for (const a of state.tags.assignments) {
+    if (!((a.kind === 'song' && a.ref === id) || (a.kind === 'artist' && a.ref === v.artistName))) continue;
+    const t = state.tags.tags.find((x) => x.id === a.tagId);
+    if (t?.category === 'mood' && moodTagByName(t.name)) names.add(moodTagByName(t.name)!.name);
+  }
+  return [...names];
+}
+
+export function createCollectionWith(name: string, items: T.ItemRef[] = []): T.Collection | null {
+  const [s1, c] = T.createCollection(state.tags, name, items);
+  if (c) commitTags(s1);
+  return c;
+}
+export function addToCollectionById(id: string, items: T.ItemRef[]) {
+  commitTags(T.addToCollection(state.tags, id, items));
+}
+export function removeFromCollectionById(id: string, items: T.ItemRef[]) {
+  commitTags(T.removeFromCollection(state.tags, id, items));
+}
+export function renameCollectionById(id: string, name: string) {
+  commitTags(T.renameCollection(state.tags, id, name));
+}
+export function deleteCollectionById(id: string) {
+  const before = state.tags;
+  const c = before.collections.find((x) => x.id === id);
+  commitTags(T.deleteCollection(before, id));
+  if (c) toast(`Collection “${c.name}” deleted. Your music is untouched.`, { label: 'Undo', run: () => commitTags(before) });
+}
+
+/** The songs an item stands for (a song, an artist's songs, an album, a playlist, a collection…). */
+export function songsOf(item: T.ItemRef, seen = new Set<string>()): TrackId[] {
+  const { index } = state;
+  if (!index) return [];
+  const key = item.kind + ':' + item.ref;
+  if (seen.has(key)) return [];
+  seen.add(key);
+  const inLib = (ids: TrackId[]) => ids.filter((id) => index.get(id));
+  switch (item.kind) {
+    case 'song':
+      return index.get(item.ref) ? [item.ref] : [];
+    case 'artist':
+      return inLib([...state.libraryIds].filter((id) => index.get(id)?.artistName === item.ref));
+    case 'album':
+      return inLib([...state.libraryIds].filter((id) => T.albumRef(index.get(id)?.artistName ?? '', albumOf(id) ?? '') === item.ref));
+    case 'playlist':
+      return inLib(state.playlists.find((p) => p.id === item.ref)?.trackIds ?? []);
+    case 'collection': {
+      const c = state.tags.collections.find((x) => x.id === item.ref);
+      return [...new Set((c?.items ?? []).flatMap((it) => songsOf(it, seen)))];
+    }
+  }
+}
+
+// ── music profiles (services/profiles.ts): looked up in the background, never needed to play ──
+let profiles = loadProfiles();
+const profileTried = new Set<string>();
+let profileChain: Promise<unknown> = Promise.resolve();
+
+export function artistProfileOf(name: string): ArtistProfile | undefined {
+  return profiles.artists[artistKey(name)];
+}
+export function songProfileOf(id: TrackId): SongProfile | undefined {
+  return profiles.songs[id];
+}
+
+function recordingOf(id: TrackId): string | undefined {
+  if (id.startsWith('lb:')) return id.slice(3);
+  const pr = state.index?.get(id)?.analysis.provenance;
+  return pr?.kind === 'acousticbrainz' ? pr.recordingIds[0] : undefined;
+}
+
+/** Look up the artist's and the song's profiles once, one song at a time, in the background. */
+export function ensureProfiles(id: TrackId) {
+  const v = state.index?.get(id);
+  if (!v || v.track.simulated || typeof window === 'undefined' || (window as { __SL_NO_PROFILES__?: boolean }).__SL_NO_PROFILES__) return;
+  const name = v.artistName;
+  const ak = artistKey(name);
+  const needArtist = !!ak && !profileTried.has('a:' + ak) && isStale(profiles.artists[ak]);
+  const needSong = !profileTried.has('s:' + id) && isStale(profiles.songs[id]);
+  if (!needArtist && !needSong) return;
+  if (needArtist) profileTried.add('a:' + ak);
+  if (needSong) profileTried.add('s:' + id);
+  profileChain = profileChain.then(async () => {
+    if (needArtist) {
+      const a = await fetchArtistProfile(name);
+      profiles = { ...profiles, artists: { ...profiles.artists, [ak]: a } };
+    }
+    if (needSong) {
+      const sp = await fetchSongProfile({ title: v.track.title, artist: name, recordingMbid: recordingOf(id) });
+      profiles = { ...profiles, songs: { ...profiles.songs, [id]: sp } };
+    }
+    saveProfiles(profiles);
+    set({ profilesRev: state.profilesRev + 1 });
+    if (needArtist) refreshUpNext(id);
+  }).catch(() => undefined);
+}
+
+/** Similar artists arrived for the song playing: rebuild what's still to come in its Up Next. */
+function refreshUpNext(seed: TrackId) {
+  const p = state.player;
+  if (!p.auto || p.trackId !== seed || p.shuffle || !state.index) return;
+  const played = p.queue.slice(0, p.index + 1);
+  const inLibrary = p.queueLabel.startsWith('My Library');
+  const picks = buildUpNext(state.index, seed, {
+    scope: inLibrary ? state.libraryIds : undefined,
+    exclude: new Set([...played, ...recentlyPlayed()]),
+    mix: state.settings.upNextMix,
+    n: Math.max(15, p.queue.length - played.length),
+    ...upNextHints(seed),
+  });
+  if (!picks.length) return;
+  const queue = [...played, ...picks.map((x) => x.id)];
+  set({ player: { ...p, queue, base: queue, reasons: { ...p.reasons, ...Object.fromEntries(picks.map((x) => [x.id, x.label])) } } });
+}
+
+// ── "not this": songs and artists Up Next leaves out (this device) ──
+const AVOID_KEY = 'sonic-landscape:upnext-avoid:v1';
+let avoid: { tracks: TrackId[]; artists: string[] } = (() => {
+  try {
+    const j = JSON.parse(localStorage.getItem(AVOID_KEY) || '{}');
+    return { tracks: Array.isArray(j.tracks) ? j.tracks : [], artists: Array.isArray(j.artists) ? j.artists : [] };
+  } catch {
+    return { tracks: [], artists: [] };
+  }
+})();
+function saveAvoid() {
+  try {
+    localStorage.setItem(AVOID_KEY, JSON.stringify(avoid));
+  } catch {
+    /* only a preference */
+  }
+}
+export const upNextAvoided = () => avoid;
+
+function upNextHints(seed: TrackId) {
+  const name = state.index?.get(seed)?.artistName ?? '';
+  const prof = artistProfileOf(name);
+  return { similarArtists: prof?.similar.map((x) => x.name), avoid };
+}
+
+/** Take a song (or its whole artist) out of Up Next, now and later. Undo is offered. */
+export function notThis(id: TrackId, what: 'song' | 'artist' = 'song') {
+  const v = state.index?.get(id);
+  if (!v) return;
+  const before = { ...avoid };
+  if (what === 'song') avoid = { ...avoid, tracks: [...avoid.tracks.filter((x) => x !== id), id].slice(-500) };
+  else avoid = { ...avoid, artists: [...avoid.artists.filter((x) => x !== v.artistName), v.artistName] };
+  saveAvoid();
+  const p = state.player;
+  const gone = (x: TrackId) => (what === 'song' ? x === id : state.index?.get(x)?.artistName === v.artistName);
+  const keep = p.queue.filter((x, i) => i <= p.index || !gone(x));
+  if (keep.length !== p.queue.length) set({ player: { ...p, queue: keep, base: p.shuffle ? p.base.filter((x) => keep.includes(x)) : keep } });
+  toast(what === 'song' ? `Up Next will skip “${v.track.title}”` : `Up Next will skip ${v.artistName}`, {
+    label: what === 'song' ? `Skip ${v.artistName} too` : 'Undo',
+    run: () => {
+      if (what === 'song') notThis(id, 'artist');
+      else {
+        avoid = before;
+        saveAvoid();
+        toast(`${v.artistName} can come up again`);
+      }
+    },
+  });
+}
+
+/** Clear every "not this" (Settings). */
+export function clearNotThis() {
+  avoid = { tracks: [], artists: [] };
+  saveAvoid();
 }
 
 // ── playback history (kept apart from the library: listening is not saving) ──
@@ -894,6 +1226,7 @@ function loadAt(q: QueueState, index: number, autoplay: boolean, extra: Partial<
   });
   if (autoplay && playable) recordPlay(id);
   ensureTicker();
+  ensureProfiles(id);
 }
 
 /**
@@ -964,7 +1297,7 @@ function advance(auto: boolean) {
   let i = nextIndex(q, auto);
   if (i === null && p.auto && state.index) {
     // an Up Next queue never just stops: continue from the song that was playing
-    const more = buildUpNext(state.index, p.trackId, { exclude: new Set([...q.order, ...recentlyPlayed()]), mix: state.settings.upNextMix, n: 15 });
+    const more = buildUpNext(state.index, p.trackId, { exclude: new Set([...q.order, ...recentlyPlayed()]), mix: state.settings.upNextMix, n: 15, ...upNextHints(p.trackId) });
     if (more.length) {
       const order = [...q.order, ...more.map((m) => m.id)];
       const base = q.shuffle ? [...q.base, ...more.map((m) => m.id)] : order;
@@ -1203,11 +1536,56 @@ export function likedPlaylist(): Playlist {
 }
 
 export function setPlaylistsOpen(open: boolean, playlistId: string | null = null) {
-  set({ playlistsOpen: open, openPlaylistId: open ? playlistId : null, moodOpen: false, settingsOpen: false, search: { ...state.search, open: false } });
+  set({
+    playlistsOpen: open,
+    openPlaylistId: open ? playlistId : null,
+    ...(playlistId ? { librarySection: playlistId === LIKED_ID ? ('liked' as const) : ('playlists' as const) } : {}),
+    moodOpen: false,
+    settingsOpen: false,
+    search: { ...state.search, open: false },
+  });
 }
 
 export function openPlaylist(playlistId: string | null) {
-  set({ openPlaylistId: playlistId });
+  set({ openPlaylistId: playlistId, ...(playlistId === null && state.librarySection === 'liked' ? { librarySection: 'all' as const } : {}) });
+}
+
+/** Open the Library at a section (and optionally one album, artist, tag or collection in it). */
+export function openLibrary(section: LibrarySection, detail: string | null = null) {
+  set({
+    playlistsOpen: true,
+    librarySection: section,
+    libraryDetail: detail,
+    openPlaylistId: section === 'liked' ? LIKED_ID : section === 'playlists' ? detail : null,
+    moodOpen: false,
+    settingsOpen: false,
+    search: { ...state.search, open: false },
+  });
+}
+
+/** Open the Music Connection Map from a node ("song:<id>", "artist:<name>"…), or close it. */
+export function openConnectionMap(start: string | null) {
+  set({ mapStart: start, ...(start ? { inspectId: null, nowPlayingOpen: false } : {}) });
+}
+
+export function setLibraryDetail(detail: string | null) {
+  set({ libraryDetail: detail });
+}
+
+/** Add or remove one filter chip (All Music). */
+export function toggleLibraryFilter(f: LibraryFilter) {
+  const k = filterKey(f);
+  const has = state.libraryFilters.some((x) => filterKey(x) === k);
+  set({ libraryFilters: has ? state.libraryFilters.filter((x) => filterKey(x) !== k) : [...state.libraryFilters, f], librarySection: 'all', libraryDetail: null, openPlaylistId: null });
+}
+export function setLibraryMatch(m: MatchMode) {
+  set({ libraryMatch: m });
+}
+export function clearLibraryFilters() {
+  set({ libraryFilters: [], libraryQuery: '' });
+}
+export function setLibraryQuery(q: string) {
+  set({ libraryQuery: q });
 }
 
 /** Tracks waiting for the "Add to playlist" picker (one or many). */

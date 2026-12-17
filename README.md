@@ -28,6 +28,8 @@ npm install
 npm run dev        # http://localhost:5173
 npm test           # engine unit tests (vitest)
 npm run e2e        # end-to-end checks + screenshots (needs `npm run dev` running)
+node scripts/e2e-discover.mjs   # Discover, Up Next, profiles
+node scripts/e2e-library.mjs    # tags, moods, Library filters, backup, connection map
 npm run build      # typecheck + production build into dist/
 ```
 
@@ -68,6 +70,30 @@ lineage lines (remix / cover / sample) and dotted links to similar-sounding trac
 - **Immerse** (Now Playing): the landscape fills the screen around the playing song and
   moves with it (bounded, smoothed). `Esc` or ⌄ goes back. Settings → *Colour model*
   compares the emotion-only vs emotion + sound models and the two blending methods.
+
+### Library, tags, moods and connections
+
+- **Library** (list icon in the top bar): All Music, Playlists, Liked, Albums,
+  Artists, Tags, Collections. All Music searches songs, artists, albums,
+  playlists, tags and collections at once, and filters by tags, liked, decade
+  and artist (**Match all** or **Match any**, one tap to clear). **Select**
+  tags, collects or adds many songs at once.
+- **Tags** go on songs, artists, albums, playlists and collections. Details
+  suggests genres (from MusicBrainz, Wikidata) and the decade; a suggestion
+  is only yours when you accept it.
+- **Moods**: Details shows fourteen moods, the ones the sound suggests dotted.
+  Your moods tint the song's colour; its place on the map stays how it sounds.
+- **Connections** (Library or Details): your library as a graph. Solid lines
+  are yours (playlists, tags, likes, collections, artist and album), dashed
+  ones were discovered (similar artists, sounds alike, same tempo, suggested
+  moods). Expand node by node; density and line-type controls.
+- **Up Next** plays more by the artist, then similar artists named by open
+  sources, then songs that sound alike, then new finds; × skips a song.
+- **Settings › Backup** saves everything you made to a file (never your keys).
+
+Song profiles use only free sources that need no key (MusicBrainz, Wikidata,
+Deezer, ListenBrainz when it answers); a source that fails is skipped. See
+[docs/OVERHAUL-PLAN.md](docs/OVERHAUL-PLAN.md).
 
 Search understands free text (typo tolerant), versions (`remix`, `cover`, `live`),
 moods (`late night`), characteristics (`dark`, `fast`, `instrumental`), tempo

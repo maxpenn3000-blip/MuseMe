@@ -213,6 +213,12 @@ export type MoodId =
   | 'romantic'
   | 'energetic'
   | 'late-night'
+  | 'chill'
+  | 'dark'
+  | 'mysterious'
+  | 'uplifting'
+  | 'atmospheric'
+  | 'introspective'
   | 'dreamy';
 
 export interface Catalog {

@@ -1146,10 +1146,14 @@ export class Landscape {
         if (!v) return null;
         const lab = v.fingerprint.lab;
         const c = getState().index?.coords(id);
-        return { source: v.analysis.source, chroma: Math.hypot(lab[1], lab[2]), hood: v.hood.id, hoodName: v.hood.name, durationSec: v.track.durationSec, x: c?.x, y: c?.y };
+        return { source: v.analysis.source, chroma: Math.hypot(lab[1], lab[2]), hood: v.hood.id, hoodName: v.hood.name, lab: [...lab], artist: v.artistName, title: v.track.title, durationSec: v.track.durationSec, x: c?.x, y: c?.y };
       },
       player: () => ({ ...getState().player }),
       libraryCount: () => getState().libraryIds.size,
+      add: (id: TrackId) => addToLibrary(id),
+      remove: (id: TrackId) => removeFromLibrary(id),
+      similar: (id: TrackId, k = 5) => getState().index?.soundsLike(id, k).map((x) => ({ id: x.id, s: x.s })) ?? [],
+      tags: () => getState().tags,
       play: (id: TrackId) => loadTrack(id, { autoplay: true }),
       inspect: (id: TrackId) => inspect(id),
       zoomTo: (u: number, id?: TrackId) => {

@@ -3,8 +3,9 @@
  *
  * Keeps the listening on course, in this order of priority:
  *   1. the same artist
- *   2. similar artists: artists whose songs, taken together, sound closest
- *      (sound map: timbre, rhythm, style; or the colour fingerprint)
+ *   2. similar artists: first those the artist's profile names (ListenBrainz,
+ *      Deezer; services/profiles.ts), then artists whose songs, taken
+ *      together, sound closest (sound map: timbre, rhythm, style)
  *   3. songs that sound like this one, by other artists
  *   4. discoveries: artists not heard yet that still fit
  * The tiers are woven together (same artist, similar artist, similar sound…)
@@ -13,7 +14,7 @@
  * know nothing about (except more by the same artist). Every pick says why.
  */
 import type { TrackId } from '../data/types';
-import type { CatalogIndex } from './world';
+import { normalize, type CatalogIndex } from './world';
 
 export type UpNextMix = 'artist' | 'balanced' | 'discover';
 export type UpNextReason = 'artist' | 'similar-artist' | 'sound' | 'discover';
@@ -35,16 +36,26 @@ const PATTERN: UpNextReason[] = ['artist', 'similar-artist', 'sound', 'artist', 
 export function buildUpNext(
   index: CatalogIndex,
   seed: TrackId,
-  opts: { scope?: Iterable<TrackId>; exclude?: Iterable<TrackId>; mix?: UpNextMix; n?: number } = {},
+  opts: {
+    scope?: Iterable<TrackId>;
+    exclude?: Iterable<TrackId>;
+    mix?: UpNextMix;
+    n?: number;
+    /** similar artists named by public sources, best first */
+    similarArtists?: string[];
+    /** songs or artists you asked not to hear in Up Next */
+    avoid?: { tracks?: Iterable<TrackId>; artists?: Iterable<string> };
+  } = {},
 ): UpNextPick[] {
   const sv = index.get(seed);
   if (!sv) return [];
   const n = opts.n ?? 25;
   const quota = TIERS[opts.mix ?? 'balanced'];
-  const exclude = new Set(opts.exclude ?? []);
+  const exclude = new Set([...(opts.exclude ?? []), ...(opts.avoid?.tracks ?? [])]);
   exclude.add(seed);
-  const scope = [...(opts.scope ?? index.allIds)].filter((x) => !exclude.has(x) && index.get(x));
+  const avoidArtists = new Set([...(opts.avoid?.artists ?? [])].map(normalize));
   const artistOf = (id: TrackId) => index.get(id)!.track.artistIds[0];
+  const scope = [...(opts.scope ?? index.allIds)].filter((x) => !exclude.has(x) && index.get(x) && !avoidArtists.has(normalize(index.get(x)!.artistName)));
   const seedArtist = artistOf(seed);
   const used = new Set<TrackId>();
   const take = (id: TrackId) => (used.has(id) ? false : (used.add(id), true));
@@ -72,12 +83,26 @@ export function buildUpNext(
   // an artist with one lucky song is not "similar": shrink small samples toward the average
   const mean = alike.length ? alike.reduce((t, x) => t + x.s, 0) / alike.length : 0;
   const artistScore = (e: { sum: number; n: number }) => (e.sum + mean * 2) / (e.n + 2);
-  const similarArtists = [...byArtist.entries()]
-    .filter(([, e]) => e.ids.length && (s.get(e.ids[0]) ?? 0) > mean)
+  // artists named by public sources come first, whether or not we know how their songs sound
+  const named = new Map((opts.similarArtists ?? []).map((n, i) => [normalize(n), i]));
+  const namedSongs = new Map<string, TrackId[]>();
+  if (named.size)
+    for (const id of scope) {
+      const a = artistOf(id);
+      if (a === seedArtist || !named.has(normalize(index.get(id)!.artistName))) continue;
+      namedSongs.set(a, [...(namedSongs.get(a) ?? []), id]);
+    }
+  const namedArtists = [...namedSongs.entries()]
+    .sort((a, b) => named.get(normalize(index.get(a[1][0])!.artistName))! - named.get(normalize(index.get(b[1][0])!.artistName))!)
+    .map(([a, ids]) => [a, ids.sort((x, y) => (s.get(y) ?? 0.5) - (s.get(x) ?? 0.5))] as const);
+  const soundArtists = [...byArtist.entries()]
+    .filter(([a, e]) => !namedSongs.has(a) && e.ids.length && (s.get(e.ids[0]) ?? 0) > mean)
     .sort((a, b) => artistScore(b[1]) - artistScore(a[1]))
-    .slice(0, 8);
+    .slice(0, Math.max(3, 8 - namedArtists.length));
+  const similarArtists: (readonly [string, TrackId[]])[] = [...namedArtists.slice(0, 8), ...soundArtists.map(([a, e]) => [a, e.ids] as const)];
   const similar: TrackId[] = [];
-  for (const [, e] of similarArtists) similar.push(...e.ids.slice(0, 2));
+  // round-robin, so the first few picks cover several similar artists
+  for (let k = 0; k < 2; k++) for (const [, ids] of similarArtists) if (ids[k]) similar.push(ids[k]);
 
   // 3. sounds alike, any other artist, one song each
   const seenArtists = new Set<string>();
