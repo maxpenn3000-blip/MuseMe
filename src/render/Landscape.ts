@@ -1150,6 +1150,8 @@ export class Landscape {
       },
       player: () => ({ ...getState().player }),
       libraryCount: () => getState().libraryIds.size,
+      add: (id: TrackId) => addToLibrary(id),
+      tags: () => getState().tags,
       play: (id: TrackId) => loadTrack(id, { autoplay: true }),
       inspect: (id: TrackId) => inspect(id),
       zoomTo: (u: number, id?: TrackId) => {

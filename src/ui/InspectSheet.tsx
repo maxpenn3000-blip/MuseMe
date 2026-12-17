@@ -1,5 +1,7 @@
+import { CollectionPicker, TagEditor } from './Tags';
+import { ensureProfiles } from '../state/store';
 import { FACT_SOURCE_LABEL, type FactSource } from '../services/songFacts';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import type { AudioAnalysis } from '../data/types';
 import { isYouTubeTrack } from '../services/userTracks';
 import { YouTubeBadge } from './YouTubeBadge';
@@ -143,6 +145,9 @@ export function InspectSheet() {
   const world = useStore((s) => s.world);
   const liked = useStore((s) => (id ? s.likes.has(id) : false));
 
+  useEffect(() => {
+    if (id) ensureProfiles(id); // genre suggestions for the tags
+  }, [id]);
   const data = useMemo(() => {
     if (!id || !index) return null;
     const v = index.get(id)!;
@@ -200,6 +205,14 @@ export function InspectSheet() {
         </button>
       </div>
       <div className="sheet-body">
+        <div className="section inspect-tags">
+          <TagEditor items={[{ kind: 'song', ref: v.track.id }]} song={v.track.id} label="Tags" />
+          <details className="tag-more">
+            <summary>Tags for all of {v.artistName}</summary>
+            <TagEditor items={[{ kind: 'artist', ref: v.artistName }]} />
+          </details>
+          <CollectionPicker items={[{ kind: 'song', ref: v.track.id }]} />
+        </div>
         {yt && <Provenance id={v.track.id} a={a} />}
         {!unanalysed && <div className="section">
           <h3>Musical fingerprint</h3>

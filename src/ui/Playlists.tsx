@@ -181,19 +181,21 @@ export function PlaylistsSheet() {
   );
 }
 
-function PlaylistList() {
+export function PlaylistList({ embedded }: { embedded?: boolean } = {}) {
   const playlists = useStore((s) => s.playlists);
   const likes = useStore((s) => s.likes);
   const [creating, setCreating] = useState(false);
   return (
     <>
-      <div className="sheet-head">
-        <h2>Playlists</h2>
-        <button className="icon-btn" onClick={() => setPlaylistsOpen(false)} aria-label="Close playlists">
-          <CloseIcon />
-        </button>
-      </div>
-      <div className="sheet-body">
+      {!embedded && (
+        <div className="sheet-head">
+          <h2>Playlists</h2>
+          <button className="icon-btn" onClick={() => setPlaylistsOpen(false)} aria-label="Close playlists">
+            <CloseIcon />
+          </button>
+        </div>
+      )}
+      <div className={embedded ? 'lib-section' : 'sheet-body'}>
         <p className="muted small">Playlists organise your library — the landscape stays one place. Open one to see its path through it.</p>
         {creating ? (
           <NewPlaylistForm ids={[]} onDone={(p) => { setCreating(false); openPlaylist(p.id); }} />
@@ -232,7 +234,7 @@ function PlaylistList() {
   );
 }
 
-function PlaylistDetail({ id }: { id: string }) {
+export function PlaylistDetail({ id }: { id: string }) {
   const liked = id === LIKED_ID;
   const pl = useStore((s) => (liked ? null : s.playlists.find((p) => p.id === id) ?? null));
   const likes = useStore((s) => s.likes);

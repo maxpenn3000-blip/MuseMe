@@ -110,7 +110,13 @@ one-tap option to skip the artist; Settings › Up Next lists and clears them.
 - Builds on the existing per-song facts and provenance. Missing fields are
   simply absent and never block playback.
 
-### Stage 3 (P1): universal tags
+### Stage 3 (P1): universal tags: **done**
+Built in `engine/tags.ts` (pure, tested) and saved as `tags:v1`. Tags have a
+kind (genre, mood, activity, era, other) and go on songs, artists, albums,
+playlists and collections; a song also carries its artist's, album's,
+playlists' and collections' tags. Details has a tag editor (autocomplete,
+suggestions from the profile and the release decade, each accepted or
+dismissed by you), artist tags, and a collection picker.
 - Central tag store: `tags` (id, name, category: genre, mood, activity, era or
   custom) and `assignments` (tag ↔ song, album, artist, playlist or
   collection). Many-to-many. Deleting a tag never deletes music.
@@ -120,7 +126,15 @@ one-tap option to skip the artist; Settings › Up Next lists and clears them.
   Automatic updates never overwrite your tags.
 - Collections: named groups of anything, like playlists but unordered and mixed.
 
-### Stage 4 (P2): Library as a filterable space
+### Stage 4 (P2): Library as a filterable space: **done**
+The Library button (top bar, both worlds) opens sections: All Music,
+Playlists, Liked, Albums, Artists, Tags, Collections. All Music has one search
+over songs, artists, albums, playlists, tags and collections, filter chips
+(tags by kind, liked, decade, artist) with Match all / Match any and Clear,
+and Select for tagging, collecting or adding many songs to a playlist at
+once. Tags has rename, change kind, merge and delete (with undo).
+**Settings › Backup** saves one JSON file (never your keys) and restores it
+after showing what it holds. Filters live in `engine/libraryFilter.ts`.
 - Sections: All Music, Playlists, Liked, Albums, Artists, Tags, Collections.
 - One search over songs, artists, albums, playlists and tags.
 - Filter chips you can combine: tags, liked, artist, album, decade. **Match

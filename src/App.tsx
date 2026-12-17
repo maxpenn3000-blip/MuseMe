@@ -7,7 +7,8 @@ import { initListener } from './services/listenerClient';
 import { initListenerLearning } from './services/listenerLearning';
 import { NowPlaying } from './ui/NowPlaying';
 import { Immersive } from './ui/Immersive';
-import { AddToPlaylistDialog, PlaylistsSheet } from './ui/Playlists';
+import { AddToPlaylistDialog } from './ui/Playlists';
+import { LibrarySheet } from './ui/Library';
 import type { CameraState } from './render/types';
 import { InspectSheet } from './ui/InspectSheet';
 import { EmptyLibrary, Hint, LensChips, MiniPlayer, MoodPanel, SettingsPanel, Toast, TopBar, ZoomControls } from './ui/Panels';
@@ -101,7 +102,7 @@ export function App() {
       <SearchSheet />
       <InspectSheet />
       <SettingsPanel rendererKind={rendererKind} />
-      <PlaylistsSheet />
+      <LibrarySheet />
       <MiniPlayer />
       <NowPlaying />
       <Immersive />

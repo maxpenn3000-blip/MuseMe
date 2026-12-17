@@ -286,7 +286,8 @@ for (const [name, device] of [
 
   // open playlists
   await page.keyboard.press('Escape');
-  await page.locator('button[aria-label="Playlists"]').click();
+  await page.locator('button[aria-label="Library"]').click();
+  await page.locator('.lib-tabs button', { hasText: 'Playlists' }).click();
   check('Playlists appear in My Library', await page.locator('.pl-list .fam-title', { hasText: 'Night Drive' }).isVisible());
   await shot(page, '13-playlists');
   await page.locator('.pl-list button', { hasText: 'Night Drive' }).click();
@@ -329,7 +330,8 @@ for (const [name, device] of [
   // persistence across reload
   await page.reload();
   await ready(page);
-  await page.locator('button[aria-label="Playlists"]').click();
+  await page.locator('button[aria-label="Library"]').click();
+  await page.locator('.lib-tabs button', { hasText: 'Playlists' }).click();
   await page.locator('.pl-list button', { hasText: 'Night Drive II' }).click();
   const order3 = await titles();
   check('Playlist name and order persist after reload', JSON.stringify(order3) === JSON.stringify(order2), order3.join(' / '));
@@ -396,7 +398,8 @@ for (const [name, device] of [
   check('Escape returns to the landscape', !(await page.locator('.now-playing').count()));
 
   // liked songs + delete with undo
-  await page.locator('button[aria-label="Playlists"]').click();
+  await page.locator('button[aria-label="Library"]').click();
+  await page.locator('.lib-tabs button', { hasText: 'Playlists' }).click();
   check('Liked songs collects likes', /1 song/.test(await page.locator('.pl-list li').first().textContent()));
   await page.locator('.pl-list button', { hasText: 'Night Drive II' }).click();
   await page.locator('.pl-hero .text-btn', { hasText: 'Delete' }).click();
@@ -429,7 +432,8 @@ for (const [name, device] of [
   await page.locator('.modal input').fill('Morning');
   await page.locator('.modal button', { hasText: 'Create' }).tap();
   await page.locator('button[aria-label="Back to the landscape"]').tap();
-  await page.locator('button[aria-label="Playlists"]').tap();
+  await page.locator('button[aria-label="Library"]').tap();
+  await page.locator('.lib-tabs button', { hasText: 'Playlists' }).tap();
   await page.locator('.pl-list button', { hasText: 'Morning' }).tap();
   await settle(page, 300);
   await shot(page, '24-iphone-playlist');

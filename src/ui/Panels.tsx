@@ -28,6 +28,7 @@ import {
   clearNotThis,
   upNextAvoided,
 } from '../state/store';
+import { makeBackup, readBackup, restoreBackup } from '../services/backup';
 import { artworkCss, formatDuration } from './artwork';
 import { isYouTubeTrack } from '../services/userTracks';
 import { YouTubeBadge } from './YouTubeBadge';
@@ -63,17 +64,15 @@ export function TopBar() {
         <button className={'icon-btn' + (mood || moodOpen ? ' on' : '')} onClick={() => setPanel(moodOpen ? null : 'mood')} aria-label="My Mood" aria-expanded={moodOpen}>
           <MoodIcon />
         </button>
-        {world === 'library' && (
-          <button
-            className={'icon-btn' + (playlistsOpen ? ' on' : '')}
-            onClick={() => setPlaylistsOpen(!playlistsOpen)}
-            aria-expanded={playlistsOpen}
-            aria-label="Playlists"
-            title="Playlists"
-          >
-            <ListIcon />
-          </button>
-        )}
+        <button
+          className={'icon-btn' + (playlistsOpen ? ' on' : '')}
+          onClick={() => setPlaylistsOpen(!playlistsOpen)}
+          aria-expanded={playlistsOpen}
+          aria-label="Library"
+          title="My Library: songs, playlists, albums, artists, tags, collections"
+        >
+          <ListIcon />
+        </button>
         {world === 'library' && (
           <button
             className={'icon-btn' + (overlay ? ' on' : '')}
@@ -317,6 +316,7 @@ export function SettingsPanel({ rendererKind }: { rendererKind: string }) {
           <p className="muted small">After a song you pick, Up Next plays more by the artist, then similar artists, then songs that sound alike, then a few new finds. Recently played songs are skipped, and so is anything you tapped × (Not this) on.</p>
           <SkippedInUpNext />
         </div>
+        <BackupSection />
         <div className="section">
           <h3>Technical details</h3>
           <div className="segmented" role="radiogroup" aria-label="Technical details">
@@ -627,5 +627,73 @@ function SkippedInUpNext() {
         Allow them again
       </button>
     </p>
+  );
+}
+
+/** Save everything you made to a file, or bring it back (on this or another device). Keys are never in the file. */
+function BackupSection() {
+  const [pending, setPending] = useState<{ text: string; summary: string } | null>(null);
+  const [msg, setMsg] = useState('');
+  const download = () => {
+    const file = makeBackup(localStorage);
+    const blob = new Blob([JSON.stringify(file, null, 1)], { type: 'application/json' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = `sonic-landscape-backup-${file.createdAt.slice(0, 10)}.json`;
+    a.click();
+    window.setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+  };
+  return (
+    <div className="section">
+      <h3>Backup</h3>
+      <p className="muted small">One file with your library, playlists, likes, tags, collections, history and settings. Your API keys are never put in it.</p>
+      <div className="row-btns">
+        <button className="pill-btn" onClick={download}>
+          Save a backup
+        </button>
+        <label className="pill-btn file-btn">
+          Restore from a backup…
+          <input
+            type="file"
+            accept="application/json,.json"
+            onChange={async (e) => {
+              const f = e.target.files?.[0];
+              e.target.value = '';
+              if (!f) return;
+              const text = await f.text();
+              const r = readBackup(text);
+              if (!r.ok) {
+                setMsg(r.reason);
+                setPending(null);
+              } else {
+                setMsg('');
+                setPending({ text, summary: r.summary });
+              }
+            }}
+          />
+        </label>
+      </div>
+      {msg && <p className="muted small" role="alert">{msg}</p>}
+      {pending && (
+        <div className="dupe-confirm inline" role="alertdialog" aria-label="Restore backup">
+          <p>Replace what’s on this device with the backup ({pending.summary})? Your keys stay as they are.</p>
+          <div className="row-btns">
+            <button className="pill-btn" onClick={() => setPending(null)}>Cancel</button>
+            <button
+              className="pill-btn primary"
+              onClick={() => {
+                const r = readBackup(pending.text);
+                if (r.ok) {
+                  restoreBackup(r.file, localStorage);
+                  window.location.reload();
+                }
+              }}
+            >
+              Restore
+            </button>
+          </div>
+        </div>
+      )}
+    </div>
   );
 }
