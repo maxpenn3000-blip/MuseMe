@@ -1146,7 +1146,7 @@ export class Landscape {
         if (!v) return null;
         const lab = v.fingerprint.lab;
         const c = getState().index?.coords(id);
-        return { source: v.analysis.source, chroma: Math.hypot(lab[1], lab[2]), hood: v.hood.id, hoodName: v.hood.name, durationSec: v.track.durationSec, x: c?.x, y: c?.y };
+        return { source: v.analysis.source, chroma: Math.hypot(lab[1], lab[2]), hood: v.hood.id, hoodName: v.hood.name, artist: v.artistName, title: v.track.title, durationSec: v.track.durationSec, x: c?.x, y: c?.y };
       },
       player: () => ({ ...getState().player }),
       libraryCount: () => getState().libraryIds.size,

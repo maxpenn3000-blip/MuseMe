@@ -36,6 +36,29 @@ await ctx.route('https://www.googleapis.com/youtube/v3/**', (r) => {
   const ids = (u.searchParams.get('id') ?? '').split(',');
   return r.fulfill({ json: { items: ids.map((id) => ({ id, snippet: { title: song.title, channelTitle: song.artist }, contentDetails: { duration: 'PT4M' }, status: { madeForKids: false } })) } });
 });
+// music profiles: MusicBrainz, Wikidata and Deezer answer (canned); ListenBrainz shows a browser check
+const mbArtist = JSON.parse(readFileSync(new URL('../src/services/__fixtures__/mb-artist-radiohead.json', import.meta.url), 'utf8'));
+let lbAsked = 0;
+await ctx.route('https://musicbrainz.org/**', (r) => {
+  const u = new URL(r.request().url());
+  if (u.pathname === '/ws/2/artist') return r.fulfill({ json: { artists: [{ id: mbArtist.id, name: song.artist, score: 100 }] } });
+  if (u.pathname.startsWith('/ws/2/artist/')) return r.fulfill({ json: { ...mbArtist, name: song.artist } });
+  if (u.pathname.startsWith('/ws/2/recording/'))
+    return r.fulfill({ json: { id: song.id, 'first-release-date': '1997-08-25', genres: [{ name: 'alternative rock', count: 4 }], releases: [{ title: 'OK Computer', date: '1997-05-21', status: 'Official' }] } });
+  return r.fulfill({ json: { recordings: [], artists: [] } });
+});
+await ctx.route('https://api.listenbrainz.org/**', (r) => (lbAsked++, r.fulfill({ contentType: 'text/html', body: '<!DOCTYPE html><title>Verifying your browser</title>' })));
+await ctx.route('https://www.wikidata.org/**', (r) => {
+  const u = new URL(r.request().url());
+  if (u.searchParams.get('props') === 'claims') return r.fulfill({ json: { entities: { Q44190: { claims: { P136: [{ mainsnak: { datavalue: { value: { id: 'Q1' } } } }] } } } } });
+  return r.fulfill({ json: { entities: { Q1: { labels: { en: { value: 'art rock' } } } } } });
+});
+await ctx.route('https://api.deezer.com/**', (r) => {
+  const u = new URL(r.request().url());
+  const cb = u.searchParams.get('callback');
+  const data = u.pathname === '/search/artist' ? { data: [{ id: 399, name: song.artist }] } : u.pathname.endsWith('/related') ? { data: [{ name: 'Muse' }, { name: 'Blur' }, { name: 'Pixies' }] } : { data: [] };
+  r.fulfill({ contentType: 'text/javascript', body: `${cb}(${JSON.stringify(data)})` });
+});
 await ctx.addInitScript(() => localStorage.setItem('sonic-landscape:settings:v1', JSON.stringify({ youtubeApiKey: 'test-key-not-real' })));
 const page = await ctx.newPage();
 const errors = [];
@@ -82,6 +105,22 @@ const simCount = await page.locator('.np-sim-head + .np-list > li').count();
 check('Now Playing lists 12 songs that sound similar', simCount >= 12, `${simCount}`);
 const upNextText = await page.locator('.np-related .section', { hasText: 'Up next' }).first().textContent();
 check('Up Next keeps to the artist first and says why', upNextText.includes(`More by ${song.artist}`) && /Similar to|Sounds like/.test(upNextText), upNextText.slice(0, 200));
+// the song's profile arrives in the background (MusicBrainz is asked about once a second)
+await page.waitForSelector('.np-profile .tag-chip', { timeout: 15000 }).catch(() => {});
+const prof = await page.locator('.np-profile').textContent().catch(() => '');
+check('Now Playing shows the song’s profile: album, year, origin, genres agreed by sources, similar artists', /OK Computer \(1997\)/.test(prof) && /United Kingdom/.test(prof) && /art rock/i.test(prof) && /Muse/.test(prof), prof);
+check('a source behind a browser check is skipped quietly (nothing about it in the interface)', lbAsked >= 1 && !/ListenBrainz|not answering/i.test(prof), `asked ${lbAsked}`);
+await page.waitForTimeout(300);
+const upNow = await page.evaluate(() => window.__sonic.player());
+const simArtists = await page.evaluate((p) => p.queue.slice(p.index + 1).filter((id) => /^Similar to/.test(p.reasons?.[id] ?? '')).map((id) => window.__sonic.track(id)?.artist), upNow);
+check('Up Next then plays the similar artists the sources named first', ['Muse', 'Blur', 'Pixies'].includes(simArtists[0]), simArtists.slice(0, 5).join(', '));
+// "not this"
+const firstNext = upNow.queue[upNow.index + 1];
+await page.locator('.np-related .section', { hasText: 'Up next' }).first().locator('.np-not').first().click();
+await page.waitForTimeout(200);
+const afterNot = await page.evaluate(() => ({ p: window.__sonic.player(), avoid: JSON.parse(localStorage.getItem('sonic-landscape:upnext-avoid:v1') || '{}') }));
+check('“Not this” takes a song out of Up Next and remembers it', !afterNot.p.queue.slice(afterNot.p.index + 1).includes(firstNext) && afterNot.avoid.tracks?.includes(firstNext), firstNext);
+await page.screenshot({ path: 'docs/screenshots/60-song-profile.png' });
 const qLen0 = (await page.evaluate(() => window.__sonic.player())).queue.length;
 for (let i = 0; i < qLen0; i++) await page.locator('.np-controls').getByRole('button', { name: 'Next', exact: true }).click();
 await page.waitForTimeout(300);

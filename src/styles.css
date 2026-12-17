@@ -564,3 +564,14 @@ details.small summary { cursor: pointer; }
 /* Pop out / put back, above the window's top-left corner (outside the video) */
 .yt-pop { position: absolute; top: -34px; left: 0; width: 28px; height: 28px; border-radius: 14px; background: var(--glass-strong); color: var(--fg); font-size: 15px; line-height: 1; display: grid; place-items: center; }
 .yt-host.floating .yt-collapse { display: grid; place-items: center; }
+
+/* music profile (Now Playing) and "not this" */
+.np-profile { display: grid; gap: 8px; margin-top: 14px; }
+.np-facts { margin: 0; color: var(--muted); font-size: 13.5px; }
+.np-chips { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.tag-chip { padding: 4px 10px; border-radius: 999px; font-size: 12px; background: rgba(255, 255, 255, 0.06); box-shadow: inset 0 0 0 1px var(--line); text-transform: capitalize; }
+.chip.small { padding: 4px 10px; font-size: 12px; }
+.np-list li { display: flex; align-items: center; }
+.np-list li > button:first-child { flex: 1; min-width: 0; }
+.np-list .np-not { flex: none; width: 34px; height: 34px; padding: 0; justify-content: center; color: var(--muted); font-size: 18px; opacity: 0.6; }
+.np-list .np-not:hover { opacity: 1; }

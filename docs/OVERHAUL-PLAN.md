@@ -52,8 +52,11 @@ works, and adds tests.
 | Source | Gives | Access | Use |
 | --- | --- | --- | --- |
 | MusicBrainz | genres and tags (community-voted), release date, album, artist ids | free, no key, 1 request/s | yes: stage 2 |
-| ListenBrainz | similar artists, popularity | free, no key | yes: stages 1–2 |
-| Last.fm | track and artist tags, similar artists and tracks | free API key (user's own) | yes, optional: stage 2 |
+| ListenBrainz | similar artists, popularity | free, no key; since late 2026 it sometimes answers automated requests with a browser check | optional: used when it answers plainly, skipped otherwise |
+| Wikidata | genres, origin (a second, independent vote) | free, no key | yes: stage 2 (browser only; not reachable from the build server) |
+| Deezer | related artists | official public API, no key (JSONP) | yes: stage 2 |
+| Last.fm | track and artist tags, similar artists and tracks | free API key (user's own) | not built; optional later |
+| TinyFish, RYM, AOTY, Reddit pages | — | TinyFish needs a key and credits; RYM and AOTY block automated reads; Reddit's terms require permission for automated collection | **not used**. Manual research can go into your own tags |
 | AcousticBrainz | measured sound features (to 2022) | free | already used |
 | Deezer / GetSongBPM | tempo, key | free | already used |
 | YouTube related videos / Up Next | — | **not available**: the Data API removed related-video search in 2023, and the embedded player exposes no recommendations | fall back to our own engine |
@@ -87,7 +90,16 @@ search. Still to come: "not this" on a single song.
 - Preferences: more of this artist / more discovery, and "not this" on a song.
 - Plays are recorded as playback history (separate from the library).
 
-### Stage 2 (P1): one music profile per song
+### Stage 2 (P1): one music profile per song: **done**
+Built in `services/profiles.ts`, cached on the device in `profiles:v1` with a
+link to every source. **No mandatory paid service and no mandatory key**: the
+sources are MusicBrainz, Wikidata, Deezer and (when it answers) ListenBrainz.
+A source that fails is skipped and retried the next day; nothing waits for it.
+Now Playing shows album and year, origin, the genres the sources agree on and
+the similar artists (tap one to search). Up Next plays the named similar
+artists first. **Not this** (× on an Up Next song) skips a song, with a
+one-tap option to skip the artist; Settings › Up Next lists and clears them.
+
 - Unified profile: title, artist, album, release date, genres and subgenres,
   tempo, key, energy, danceability, mood, acoustic character, similar artists
   and tracks.

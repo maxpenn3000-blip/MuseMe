@@ -4,8 +4,14 @@ import type { TrackId } from '../data/types';
 import { linearToCss, mixRgb, type RGB } from '../engine/color';
 import { upNext } from '../engine/queue';
 import { RELATION_LABEL } from '../engine/relationships';
+import { PROFILE_SOURCE_LABEL } from '../services/profiles';
 import {
   addChapterSongs,
+  artistProfileOf,
+  notThis,
+  openSearch,
+  setSearch,
+  songProfileOf,
   cyclePlayerRepeat,
   ensureChapters,
   focusTrack,
@@ -64,7 +70,7 @@ async function shareTrack(title: string, artist: string, url?: string) {
   }
 }
 
-function MiniList({ ids, onPick, note }: { ids: TrackId[]; onPick: (id: TrackId, i: number) => void; note?: (id: TrackId) => string }) {
+function MiniList({ ids, onPick, note, onDismiss }: { ids: TrackId[]; onPick: (id: TrackId, i: number) => void; note?: (id: TrackId) => string; onDismiss?: (id: TrackId) => void }) {
   const index = useStore((s) => s.index);
   if (!index || !ids.length) return null;
   return (
@@ -83,6 +89,11 @@ function MiniList({ ids, onPick, note }: { ids: TrackId[]; onPick: (id: TrackId,
                 </span>
               </span>
             </button>
+            {onDismiss && (
+              <button className="np-not" onClick={() => onDismiss(id)} aria-label={`Not this: ${v.displayTitle}`} title="Not this (Up Next skips it from now on)">
+                ×
+              </button>
+            )}
           </li>
         );
       })}
@@ -136,6 +147,61 @@ function Chapters({ id }: { id: TrackId }) {
         <button className="pill-btn" onClick={() => void addChapterSongs(id)} disabled={allAdded}>
           {allAdded ? 'Chapters are in My Library' : `Add the ${chapters.length} chapters as songs`}
         </button>
+      )}
+    </div>
+  );
+}
+
+/** Search for an artist (from a similar-artist chip). */
+function findArtist(name: string) {
+  openSearch(true, 'discover');
+  setSearch({ query: name });
+}
+
+/** The song's profile: album, year, genres, where the artist is from, similar artists. Open sources, cached. */
+function SongProfileView({ id, artist }: { id: TrackId; artist: string }) {
+  useStore((s) => s.profilesRev);
+  const details = useStore((s) => s.settings.showDetails);
+  const a = artistProfileOf(artist);
+  const sp = songProfileOf(id);
+  const genres = [...(sp?.genres ?? []), ...(a?.genres ?? [])].filter((g, i, all) => all.findIndex((x) => x.name === g.name) === i).slice(0, 5);
+  const year = sp?.releaseDate?.slice(0, 4);
+  const facts = [sp?.album && (year ? `${sp.album} (${year})` : sp.album), !sp?.album && year, a?.origin, a?.active && `since ${a.active.split('–')[0]}`].filter(Boolean) as string[];
+  if (!genres.length && !facts.length && !a?.similar.length) return null;
+  const links = [...(sp?.links ?? []), ...(a?.links ?? [])];
+  return (
+    <div className="np-profile">
+      {facts.length > 0 && <p className="np-facts">{facts.join(' · ')}</p>}
+      {genres.length > 0 && (
+        <div className="np-chips" aria-label="Genres">
+          {genres.map((g) => (
+            <span key={g.name} className="tag-chip">
+              {g.name}
+            </span>
+          ))}
+        </div>
+      )}
+      {a && a.similar.length > 0 && (
+        <div className="np-chips" aria-label="Similar artists">
+          <span className="muted small">Similar artists:</span>
+          {a.similar.slice(0, 8).map((x) => (
+            <button key={x.name} className="chip small" onClick={() => findArtist(x.name)}>
+              {x.name}
+            </button>
+          ))}
+        </div>
+      )}
+      {details && links.length > 0 && (
+        <p className="muted small">
+          From{' '}
+          {links.map((l, i) => (
+            <a key={l.url} href={l.url} target="_blank" rel="noreferrer" className="np-src">
+              {i ? ', ' : ''}
+              {PROFILE_SOURCE_LABEL[l.source]}
+            </a>
+          ))}
+          {a?.failed.length ? ` · not answering: ${a.failed.map((f) => PROFILE_SOURCE_LABEL[f]).join(', ')}` : ''}
+        </p>
       )}
     </div>
   );
@@ -359,6 +425,7 @@ export function NowPlaying() {
             </button>
           </div>
 
+          {!v.track.simulated && <SongProfileView id={v.track.id} artist={v.artistName} />}
           {!v.track.simulated && <AboutSong id={v.track.id} title={v.track.title} artist={v.artistName} />}
         </div>
       </div>
@@ -368,7 +435,12 @@ export function NowPlaying() {
         {qn.length > 0 && (
           <div className="section">
             <h3>Up next {p.shuffle ? '· shuffled' : ''}</h3>
-            <MiniList ids={qn} note={p.reasons ? (id) => p.reasons?.[id] ?? '' : undefined} onPick={(_, i) => playQueueIndex((p.index + 1 + i) % p.queue.length)} />
+            <MiniList
+              ids={qn}
+              note={p.reasons ? (id) => p.reasons?.[id] ?? '' : undefined}
+              onPick={(_, i) => playQueueIndex((p.index + 1 + i) % p.queue.length)}
+              onDismiss={p.auto ? (id) => notThis(id) : undefined}
+            />
           </div>
         )}
         {related.family.length > 0 && (

@@ -21,6 +21,7 @@ import type { Population } from '../engine/calibration';
 import { analyseSong, unanalysed } from '../services/acousticbrainz';
 import { analysisFromFacts, consensus, FACT_SOURCE_LABEL, gatherFacts, readingFromAnalysis, type SongFacts } from '../services/songFacts';
 import { clipOf, isYouTubeTrack, loadUserTracks, mergeUserTracks, saveUserTracks, staleRecords, trackIdForChapter, trackIdForVideo, type UserTrackRecord } from '../services/userTracks';
+import { artistKey, fetchArtistProfile, fetchSongProfile, isStale, loadProfiles, saveProfiles, type ArtistProfile, type SongProfile } from '../services/profiles';
 import { METADATA_MAX_AGE_MS, oEmbed, parseMusicTitle, parseYouTubeLinks, playlistVideoIds, videosDetails, YouTubeError, type YouTubeVideo } from '../services/youtube';
 
 export type SearchScope = 'discover' | 'library';
@@ -121,6 +122,8 @@ export interface AppState {
   immersiveReturnWorld: WorldId | null;
   /** Zen: in the immersive view, hide everything but the landscape and the player. */
   zen: boolean;
+  /** Bumped when a music profile arrives (profiles live outside the state; see artistProfileOf). */
+  profilesRev: number;
 }
 
 const DEFAULT_SETTINGS: Settings = {
@@ -174,6 +177,7 @@ let state: AppState = {
   cameraCommand: null,
   lastAdded: null,
   plays: 0,
+  profilesRev: 0,
 };
 
 export function getState(): AppState {
@@ -831,12 +835,130 @@ function defaultQueue(id: TrackId): { queue: TrackId[]; label: string; reasons: 
   if (!index) return { queue: [id], label: '', reasons: {} };
   const v = index.get(id)!;
   const inLibrary = state.libraryIds.has(id) && state.world === 'library';
-  const picks = buildUpNext(index, id, { scope: inLibrary ? state.libraryIds : undefined, exclude: recentlyPlayed(), mix: state.settings.upNextMix });
+  const picks = buildUpNext(index, id, { scope: inLibrary ? state.libraryIds : undefined, exclude: recentlyPlayed(), mix: state.settings.upNextMix, ...upNextHints(id) });
   return {
     queue: [id, ...picks.map((p) => p.id)],
     label: inLibrary ? `My Library · based on “${v.track.title}”` : `Based on “${v.track.title}”`,
     reasons: Object.fromEntries(picks.map((p) => [p.id, p.label])),
   };
+}
+
+// ── music profiles (services/profiles.ts): looked up in the background, never needed to play ──
+let profiles = loadProfiles();
+const profileTried = new Set<string>();
+let profileChain: Promise<unknown> = Promise.resolve();
+
+export function artistProfileOf(name: string): ArtistProfile | undefined {
+  return profiles.artists[artistKey(name)];
+}
+export function songProfileOf(id: TrackId): SongProfile | undefined {
+  return profiles.songs[id];
+}
+
+function recordingOf(id: TrackId): string | undefined {
+  if (id.startsWith('lb:')) return id.slice(3);
+  const pr = state.index?.get(id)?.analysis.provenance;
+  return pr?.kind === 'acousticbrainz' ? pr.recordingIds[0] : undefined;
+}
+
+/** Look up the artist's and the song's profiles once, one song at a time, in the background. */
+export function ensureProfiles(id: TrackId) {
+  const v = state.index?.get(id);
+  if (!v || v.track.simulated || typeof window === 'undefined' || (window as { __SL_NO_PROFILES__?: boolean }).__SL_NO_PROFILES__) return;
+  const name = v.artistName;
+  const ak = artistKey(name);
+  const needArtist = !!ak && !profileTried.has('a:' + ak) && isStale(profiles.artists[ak]);
+  const needSong = !profileTried.has('s:' + id) && isStale(profiles.songs[id]);
+  if (!needArtist && !needSong) return;
+  if (needArtist) profileTried.add('a:' + ak);
+  if (needSong) profileTried.add('s:' + id);
+  profileChain = profileChain.then(async () => {
+    if (needArtist) {
+      const a = await fetchArtistProfile(name);
+      profiles = { ...profiles, artists: { ...profiles.artists, [ak]: a } };
+    }
+    if (needSong) {
+      const sp = await fetchSongProfile({ title: v.track.title, artist: name, recordingMbid: recordingOf(id) });
+      profiles = { ...profiles, songs: { ...profiles.songs, [id]: sp } };
+    }
+    saveProfiles(profiles);
+    set({ profilesRev: state.profilesRev + 1 });
+    if (needArtist) refreshUpNext(id);
+  }).catch(() => undefined);
+}
+
+/** Similar artists arrived for the song playing: rebuild what's still to come in its Up Next. */
+function refreshUpNext(seed: TrackId) {
+  const p = state.player;
+  if (!p.auto || p.trackId !== seed || p.shuffle || !state.index) return;
+  const played = p.queue.slice(0, p.index + 1);
+  const inLibrary = p.queueLabel.startsWith('My Library');
+  const picks = buildUpNext(state.index, seed, {
+    scope: inLibrary ? state.libraryIds : undefined,
+    exclude: new Set([...played, ...recentlyPlayed()]),
+    mix: state.settings.upNextMix,
+    n: Math.max(15, p.queue.length - played.length),
+    ...upNextHints(seed),
+  });
+  if (!picks.length) return;
+  const queue = [...played, ...picks.map((x) => x.id)];
+  set({ player: { ...p, queue, base: queue, reasons: { ...p.reasons, ...Object.fromEntries(picks.map((x) => [x.id, x.label])) } } });
+}
+
+// ── "not this": songs and artists Up Next leaves out (this device) ──
+const AVOID_KEY = 'sonic-landscape:upnext-avoid:v1';
+let avoid: { tracks: TrackId[]; artists: string[] } = (() => {
+  try {
+    const j = JSON.parse(localStorage.getItem(AVOID_KEY) || '{}');
+    return { tracks: Array.isArray(j.tracks) ? j.tracks : [], artists: Array.isArray(j.artists) ? j.artists : [] };
+  } catch {
+    return { tracks: [], artists: [] };
+  }
+})();
+function saveAvoid() {
+  try {
+    localStorage.setItem(AVOID_KEY, JSON.stringify(avoid));
+  } catch {
+    /* only a preference */
+  }
+}
+export const upNextAvoided = () => avoid;
+
+function upNextHints(seed: TrackId) {
+  const name = state.index?.get(seed)?.artistName ?? '';
+  const prof = artistProfileOf(name);
+  return { similarArtists: prof?.similar.map((x) => x.name), avoid };
+}
+
+/** Take a song (or its whole artist) out of Up Next, now and later. Undo is offered. */
+export function notThis(id: TrackId, what: 'song' | 'artist' = 'song') {
+  const v = state.index?.get(id);
+  if (!v) return;
+  const before = { ...avoid };
+  if (what === 'song') avoid = { ...avoid, tracks: [...avoid.tracks.filter((x) => x !== id), id].slice(-500) };
+  else avoid = { ...avoid, artists: [...avoid.artists.filter((x) => x !== v.artistName), v.artistName] };
+  saveAvoid();
+  const p = state.player;
+  const gone = (x: TrackId) => (what === 'song' ? x === id : state.index?.get(x)?.artistName === v.artistName);
+  const keep = p.queue.filter((x, i) => i <= p.index || !gone(x));
+  if (keep.length !== p.queue.length) set({ player: { ...p, queue: keep, base: p.shuffle ? p.base.filter((x) => keep.includes(x)) : keep } });
+  toast(what === 'song' ? `Up Next will skip “${v.track.title}”` : `Up Next will skip ${v.artistName}`, {
+    label: what === 'song' ? `Skip ${v.artistName} too` : 'Undo',
+    run: () => {
+      if (what === 'song') notThis(id, 'artist');
+      else {
+        avoid = before;
+        saveAvoid();
+        toast(`${v.artistName} can come up again`);
+      }
+    },
+  });
+}
+
+/** Clear every "not this" (Settings). */
+export function clearNotThis() {
+  avoid = { tracks: [], artists: [] };
+  saveAvoid();
 }
 
 // ── playback history (kept apart from the library: listening is not saving) ──
@@ -894,6 +1016,7 @@ function loadAt(q: QueueState, index: number, autoplay: boolean, extra: Partial<
   });
   if (autoplay && playable) recordPlay(id);
   ensureTicker();
+  ensureProfiles(id);
 }
 
 /**
@@ -964,7 +1087,7 @@ function advance(auto: boolean) {
   let i = nextIndex(q, auto);
   if (i === null && p.auto && state.index) {
     // an Up Next queue never just stops: continue from the song that was playing
-    const more = buildUpNext(state.index, p.trackId, { exclude: new Set([...q.order, ...recentlyPlayed()]), mix: state.settings.upNextMix, n: 15 });
+    const more = buildUpNext(state.index, p.trackId, { exclude: new Set([...q.order, ...recentlyPlayed()]), mix: state.settings.upNextMix, n: 15, ...upNextHints(p.trackId) });
     if (more.length) {
       const order = [...q.order, ...more.map((m) => m.id)];
       const base = q.shuffle ? [...q.base, ...more.map((m) => m.id)] : order;

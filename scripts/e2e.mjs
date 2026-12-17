@@ -554,7 +554,7 @@ for (const [name, device] of [
     });
     const map = { 'Someone Like You': 'Someone_Like_You', Teardrop: 'Teardrop' };
     await ctx.route('https://musicbrainz.org/**', (r) => {
-      const q = new URL(r.request().url()).searchParams.get('query');
+      const q = new URL(r.request().url()).searchParams.get('query') ?? '';
       const hit = Object.keys(map).find((k) => q.includes(k));
       return r.fulfill({ json: { recordings: hit ? [{ id: fx[map[hit]].id, title: hit, score: 100, 'artist-credit': [{ name: hit === 'Teardrop' ? 'Massive Attack' : 'Adele' }] }] : [] } });
     });

@@ -25,6 +25,8 @@ import {
   setPlaylistsOpen,
   skipBy,
   toast,
+  clearNotThis,
+  upNextAvoided,
 } from '../state/store';
 import { artworkCss, formatDuration } from './artwork';
 import { isYouTubeTrack } from '../services/userTracks';
@@ -312,7 +314,8 @@ export function SettingsPanel({ rendererKind }: { rendererKind: string }) {
               </button>
             ))}
           </div>
-          <p className="muted small">After a song you pick, Up Next plays more by the artist, then similar artists, then songs that sound alike, then a few new finds. Recently played songs are skipped.</p>
+          <p className="muted small">After a song you pick, Up Next plays more by the artist, then similar artists, then songs that sound alike, then a few new finds. Recently played songs are skipped, and so is anything you tapped × (Not this) on.</p>
+          <SkippedInUpNext />
         </div>
         <div className="section">
           <h3>Technical details</h3>
@@ -599,6 +602,30 @@ export function Hint() {
     <p className="gesture-hint" aria-hidden="true">
       <span className="desk">Scroll to zoom · drag to explore · click a song · hold to inspect</span>
       <span className="touch">Pinch to zoom · drag to explore · tap a song · hold to inspect</span>
+    </p>
+  );
+}
+
+/** How many songs and artists Up Next leaves out, with a way to bring them back. */
+function SkippedInUpNext() {
+  const [, bump] = useState(0);
+  const a = upNextAvoided();
+  const n = a.tracks.length + a.artists.length;
+  if (!n) return null;
+  return (
+    <p className="muted small">
+      Skipping {a.tracks.length ? `${a.tracks.length} song${a.tracks.length === 1 ? '' : 's'}` : ''}
+      {a.tracks.length && a.artists.length ? ' and ' : ''}
+      {a.artists.length ? a.artists.join(', ') : ''}.{' '}
+      <button
+        className="link-btn"
+        onClick={() => {
+          clearNotThis();
+          bump((x) => x + 1);
+        }}
+      >
+        Allow them again
+      </button>
     </p>
   );
 }

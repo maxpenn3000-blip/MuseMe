@@ -58,4 +58,18 @@ describe('Up Next', () => {
     expect(count('artist', 'artist')).toBeGreaterThan(count('discover', 'artist'));
     expect(count('discover', 'discover')).toBeGreaterThan(count('artist', 'discover'));
   });
+
+  it('puts similar artists named by public sources first', () => {
+    const named = buildUpNext(index, seed, { similarArtists: ['Black Sabbath', 'Queen'] });
+    const sim = named.filter((p) => p.reason === 'similar-artist').map((p) => artist(p.id));
+    expect(sim.slice(0, 2).sort()).toEqual(['Black Sabbath', 'Queen']);
+    expect(named.find((p) => p.reason === 'similar-artist')!.label).toBe('Similar to Metallica');
+  });
+
+  it('leaves out songs and artists you said “not this” to', () => {
+    const first = picks.find((p) => p.reason === 'similar-artist')!;
+    const again = buildUpNext(index, seed, { avoid: { tracks: [picks[0].id], artists: [artist(first.id)] } });
+    expect(again.map((p) => p.id)).not.toContain(picks[0].id);
+    expect(again.map((p) => artist(p.id))).not.toContain(artist(first.id));
+  });
 });
