@@ -66,7 +66,16 @@ for testing.
 
 ## 4. Plan, in stages
 
-### Stage 1 (P1): Up Next that stays on course
+### Stage 1 (P1): Up Next that stays on course: **done**
+Built in `engine/upNext.ts`. It follows the order below. Similar artists are
+currently the artists whose songs sound closest overall on the sound map.
+Similar-artist data from ListenBrainz and Last.fm joins in stage 2. Up Next
+queues continue on their own when they run out. Plays are kept as history
+(`history:v1`), and the last 30 are skipped. **Settings › Up Next** chooses
+*More of the artist*, *Balanced* or *More discovery*. A song YouTube can't
+find is remembered and not searched again. Songs skipped within 0.7 s cost no
+search. Still to come: "not this" on a single song.
+
 - Order: **same artist** → **similar artists** (ListenBrainz/Last.fm similar
   artists, plus artists close on the sound map) → **sounds similar** (sound
   map: timbre, rhythm, style; tempo and key compatibility; mood) → **new
