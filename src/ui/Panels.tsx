@@ -51,7 +51,7 @@ export function TopBar() {
       </div>
       <nav className="world-switch" aria-label="Musical world">
         <button className={world === 'library' ? 'on' : ''} aria-pressed={world === 'library'} onClick={() => setWorld('library')}>
-          My Library<span className="count">{libCount}</span>
+          <span className="ws-my">My </span>Library<span className="count">{libCount}</span>
         </button>
         <button className={world === 'discover' ? 'on' : ''} aria-pressed={world === 'discover'} onClick={() => setWorld('discover')}>
           Discover<span className="count">{catCount}</span>
@@ -75,7 +75,7 @@ export function TopBar() {
         </button>
         {world === 'library' && (
           <button
-            className={'icon-btn' + (overlay ? ' on' : '')}
+            className={'icon-btn overlay-btn' + (overlay ? ' on' : '')}
             onClick={() => setOverlay(!overlay)}
             aria-pressed={overlay}
             aria-label={overlay ? 'Hide discovery overlay' : 'Show discovery overlay'}
@@ -229,6 +229,7 @@ export function SettingsPanel({ rendererKind }: { rendererKind: string }) {
   const settings = useStore((s) => s.settings);
   const phase = useStore((s) => s.phase);
   const plays = useStore((s) => s.plays);
+  const overlay = useStore((s) => s.overlay);
   if (!open) return null;
   return (
     <section className="sheet settings-sheet" role="dialog" aria-label="Context and settings">
@@ -278,6 +279,10 @@ export function SettingsPanel({ rendererKind }: { rendererKind: string }) {
             ))}
           </div>
           <p className="muted small">Shapes the discovery overlay. You choose it — we don’t infer it from screen time.</p>
+          <label className="toggle-row">
+            <input type="checkbox" checked={overlay} onChange={(e) => setOverlay(e.target.checked)} />
+            <span>Show Discover songs over My Library <span className="muted">(the discovery overlay)</span></span>
+          </label>
         </div>
         <div className="section">
           <h3>Context signals</h3>

@@ -68,6 +68,11 @@ function MapView({ start }: { start: string }) {
   const posRef = useRef(new Map<string, { x: number; y: number }>());
   const svgRef = useRef<SVGSVGElement>(null);
   const drag = useRef<{ x: number; y: number; vx: number; vy: number; moved: boolean } | null>(null);
+  const pointers = useRef(new Map<number, { x: number; y: number }>());
+  const pinch = useRef<{ d: number; k: number } | null>(null);
+  const lastTap = useRef<{ id: string; t: number } | null>(null);
+  const [size, setSize] = useState<{ w: number; h: number } | null>(null);
+  const coarse = useMemo(() => typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches, []);
 
   const shown = useMemo(() => (graph ? visible(graph, expanded, density, show) : { nodes: [], edges: [] }), [graph, expanded, density, show]);
   const pos = useMemo(() => {
@@ -79,19 +84,35 @@ function MapView({ start }: { start: string }) {
   useEffect(() => {
     svgRef.current?.closest('section')?.querySelector<HTMLElement>('.cm-node')?.focus();
   }, []);
+  // the smallest area the map shows follows the screen, so a phone isn't shown a desktop-sized view
+  useEffect(() => {
+    const el = svgRef.current;
+    if (!el || typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(([e]) => {
+      const { width, height } = e.contentRect;
+      if (width > 0 && height > 0) setSize({ w: width, h: height });
+    });
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [graph]);
 
   const fit = useMemo(() => {
     const pts = [...pos.values()];
-    if (!pts.length) return '-400 -300 800 600';
+    if (!pts.length) return { x: -400, y: -300, w: 800, h: 600 };
     const xs = pts.map((p) => p.x);
     const ys = pts.map((p) => p.y);
     const pad = 70;
     const x0 = Math.min(...xs) - pad;
     const y0 = Math.min(...ys) - pad;
-    const w = Math.max(640, Math.max(...xs) + pad - x0);
-    const h = Math.max(440, Math.max(...ys) + pad - y0);
-    return `${x0 - (w - (Math.max(...xs) + pad - x0)) / 2} ${y0 - (h - (Math.max(...ys) + pad - y0)) / 2} ${w} ${h}`;
-  }, [pos]);
+    const gw = Math.max(...xs) + pad - x0;
+    const gh = Math.max(...ys) + pad - y0;
+    // at most 1.5× natural size, so a small graph isn't blown up and a big one still fits
+    const minW = size ? size.w / 1.5 : 640;
+    const minH = size ? size.h / 1.5 : 440;
+    const w = Math.max(minW, gw);
+    const h = Math.max(minH, gh);
+    return { x: x0 - (w - gw) / 2, y: y0 - (h - gh) / 2, w, h };
+  }, [pos, size]);
 
   if (!graph || !index) return null;
   const startNode = graph.nodes.get(start);
@@ -126,21 +147,53 @@ function MapView({ start }: { start: string }) {
       .map((e) => (e.kind === 'discovered' ? `found: ${e.why}` : e.why))
       .join(', ');
 
-  const onWheel = (e: RWheelEvent) => {
-    const k = Math.min(4, Math.max(0.25, view.k * Math.exp(-e.deltaY * 0.0015)));
-    setView({ ...view, k });
+  const zoomTo = (k: number) => setView((v) => ({ ...v, k: Math.min(4, Math.max(0.25, k)) }));
+  const onWheel = (e: RWheelEvent) => zoomTo(view.k * Math.exp(-e.deltaY * 0.0015));
+  const spread = () => {
+    const [a, b] = [...pointers.current.values()];
+    return Math.hypot(a.x - b.x, a.y - b.y);
   };
   const onDown = (e: RPointerEvent) => {
+    pointers.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (pointers.current.size === 2) {
+      pinch.current = { d: spread(), k: view.k };
+      drag.current = null;
+      return;
+    }
     if ((e.target as Element).closest('.cm-node')) return;
     drag.current = { x: e.clientX, y: e.clientY, vx: view.x, vy: view.y, moved: false };
     (e.currentTarget as Element).setPointerCapture(e.pointerId);
   };
   const onMove = (e: RPointerEvent) => {
+    if (pointers.current.has(e.pointerId)) pointers.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (pinch.current && pointers.current.size === 2) {
+      zoomTo((pinch.current.k * spread()) / Math.max(1, pinch.current.d));
+      return;
+    }
     const d = drag.current;
     if (!d) return;
     d.moved = true;
-    setView({ ...view, x: d.vx + (e.clientX - d.x) / view.k, y: d.vy + (e.clientY - d.y) / view.k });
+    // screen pixels → map units, so the map follows the finger at any zoom
+    const el = svgRef.current;
+    const unit = el && el.clientWidth && el.clientHeight ? Math.max(fit.w / el.clientWidth, fit.h / el.clientHeight) : 1;
+    setView({ ...view, x: d.vx + ((e.clientX - d.x) * unit) / view.k, y: d.vy + ((e.clientY - d.y) * unit) / view.k });
   };
+  const onUp = (e: RPointerEvent) => {
+    pointers.current.delete(e.pointerId);
+    if (pointers.current.size < 2) pinch.current = null;
+    drag.current = null;
+  };
+  // a second tap on the same node shows its connections (touch screens don't all send double-clicks)
+  const tapNode = (id: string) => {
+    const now = Date.now();
+    if (lastTap.current?.id === id && now - lastTap.current.t < 600) {
+      expand(id);
+      lastTap.current = null;
+    } else lastTap.current = { id, t: now };
+    setSelected(id);
+  };
+  const cx = fit.x + fit.w / 2;
+  const cy = fit.y + fit.h / 2;
 
   return (
     <section className="conn-map" role="dialog" aria-label="Music Connection Map">
@@ -181,14 +234,15 @@ function MapView({ start }: { start: string }) {
         <svg
           ref={svgRef}
           className="cm-svg"
-          viewBox={fit}
+          viewBox={`${fit.x} ${fit.y} ${fit.w} ${fit.h}`}
           preserveAspectRatio="xMidYMid meet"
           onWheel={onWheel}
           onPointerDown={onDown}
           onPointerMove={onMove}
-          onPointerUp={() => (drag.current = null)}
+          onPointerUp={onUp}
+          onPointerCancel={onUp}
         >
-          <g transform={`scale(${view.k}) translate(${view.x} ${view.y})`}>
+          <g transform={`translate(${cx} ${cy}) scale(${view.k}) translate(${view.x - cx} ${view.y - cy})`}>
             {shown.edges.map((e) => {
               const a = pos.get(e.a);
               const b = pos.get(e.b);
@@ -206,7 +260,7 @@ function MapView({ start }: { start: string }) {
                   key={n.id}
                   className={'cm-node' + (isSel ? ' sel' : '') + (expanded.includes(n.id) ? ' open' : '')}
                   transform={`translate(${p.x} ${p.y})`}
-                  onClick={() => setSelected(n.id)}
+                  onClick={() => tapNode(n.id)}
                   onDoubleClick={() => expand(n.id)}
                   role="button"
                   tabIndex={0}
@@ -269,7 +323,11 @@ function MapView({ start }: { start: string }) {
           )}
         </div>
       )}
-      <p className="cm-hint muted small">Tap to select · double-tap or Enter to show a node’s connections · drag to move · scroll to zoom</p>
+      <p className="cm-hint muted small">
+        {coarse
+          ? 'Tap to select · tap twice to show a node’s connections · drag to move · pinch to zoom'
+          : 'Click to select · double-click or Enter to show a node’s connections · drag to move · scroll to zoom'}
+      </p>
     </section>
   );
 }

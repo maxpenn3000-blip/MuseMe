@@ -30,6 +30,7 @@ npm test           # engine unit tests (vitest)
 npm run e2e        # end-to-end checks + screenshots (needs `npm run dev` running)
 node scripts/e2e-discover.mjs   # Discover, Up Next, profiles
 node scripts/e2e-library.mjs    # tags, moods, Library filters, backup, connection map
+node scripts/e2e-phone.mjs      # phone layout: top bar, connection map by touch
 npm run build      # typecheck + production build into dist/
 ```
 
